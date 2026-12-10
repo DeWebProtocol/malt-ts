@@ -1,8 +1,8 @@
-export declare const maltTSVersion: '0.0.9-rc.3'
+export declare const maltTSVersion: '0.0.9-rc.4'
 
 export interface MaltCoreRelease {
-  readonly version: 'v0.0.12-rc.6'
-  readonly commit: 'd56335e702a2e69a978532871d0e5088a64e4cb2'
+  readonly version: 'v0.0.12'
+  readonly commit: '584040893dd694ef2329436c563b5e55677fe965'
   readonly moduleSum: string
   readonly goModSum: string
 }
