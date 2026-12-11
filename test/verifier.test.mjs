@@ -3,7 +3,7 @@ import * as Digest from 'multiformats/hashes/digest'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 function mapRoot(size) {
-  const codec = 0x300104 // V0, Map, SHA256 derivation
+  const codec = 0x300102 // V0, Map, SHA256 derivation
   return CID.createV1(codec, Digest.create(0, Uint8Array.from([size === 48 ? 1 : 2, size, ...new Uint8Array(size)]))).toString()
 }
 

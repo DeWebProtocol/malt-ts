@@ -29,13 +29,13 @@ if (kind === 'verifier') {
   for (const index of [0n, 42n, 9007199254740993n, 18446744073709551615n]) {
     const label = new Uint8Array(8)
     new DataView(label.buffer).setBigUint64(0, index, false)
-    assert.deepEqual(derive(3, label), {kind: 'index', index: String(index)})
+    assert.deepEqual(derive(1, label), {kind: 'index', index: String(index)})
   }
   const key = Uint8Array.from({length: 32}, (_, i) => i)
-  assert.deepEqual(derive(3, key), {kind:'key', key: Buffer.from(key).toString('base64')})
-  assert.deepEqual(derive(4, new TextEncoder().encode('@payload')), {kind:'key', key: 'WG2RKG7FVDG1oDI45hXWKHCvy9y+sUC28l0lMcxB8kc='})
-  for (const id of [0, 1, 2, 255]) assert(derive(id, key).error)
-  for (const bytes of [new Uint8Array(), new TextEncoder().encode('42'), new Uint8Array(33)]) assert(derive(3, bytes).error)
+  assert.deepEqual(derive(1, key), {kind:'key', key: Buffer.from(key).toString('base64')})
+  assert.deepEqual(derive(2, new TextEncoder().encode('@payload')), {kind:'key', key: 'WG2RKG7FVDG1oDI45hXWKHCvy9y+sUC28l0lMcxB8kc='})
+  for (const id of [0, 3, 255]) assert(derive(id, key).error)
+  for (const bytes of [new Uint8Array(), new TextEncoder().encode('42'), new Uint8Array(33)]) assert(derive(1, bytes).error)
   for (const vector of corpus.vectors) {
     const result = JSON.parse(globalThis[name](JSON.stringify(vector.verification)))
     assert.equal(result.profile, vector.verification.request.profile, vector.id)
@@ -49,7 +49,7 @@ if (kind === 'verifier') {
   console.log(`V0 WASM verifier ${backend} passed: ${corpus.vectors.length} vectors`)
 } else {
   const id = backend === 'ipa' ? 2 : 1
-  const state = { descriptor: { layout: 1, derivation_profile: 4, vc_profile: id }, entries: [
+  const state = { descriptor: { layout: 1, derivation_profile: 2, vc_profile: id }, entries: [
     { label: 'YS9i', target: { '/': 'bafkqaaa' } },
     { label: 'QHBheWxvYWQ=', target: { '/': 'bafkqaaa' } },
     { label: '', target: { '/': 'bafkqaaa' } }
@@ -62,7 +62,7 @@ if (kind === 'verifier') {
   const width = id === 1 ? 4096 : 256
   const target = { '/': 'bafkqaaa' }
   const sparseList = {
-    descriptor: { layout: 2, derivation_profile: 3, vc_profile: id },
+    descriptor: { layout: 2, derivation_profile: 1, vc_profile: id },
     payload_cid: target,
     entries: [0, 2 * width].map(index => ({ label: encodeIndexLabel(index), target }))
   }
