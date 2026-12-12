@@ -20,8 +20,8 @@ describe('client-facing coordinate derivation', () => {
   it('delegates opaque labels to Core and preserves uint64 output', async () => {
     const label = Uint8Array.from([255, 0, 47]), signal = new AbortController().signal
     const provider = { derive: vi.fn(async () => '{"kind":"index","index":"18446744073709551615"}') }
-    expect(await deriveCoordinate({profile:3,label,signal,provider})).toEqual({kind:'index',index:18446744073709551615n})
-    expect(provider.derive).toHaveBeenCalledWith('{"profile":3,"label":"/wAv"}',signal)
+    expect(await deriveCoordinate({profile:1,label,signal,provider})).toEqual({kind:'index',index:18446744073709551615n})
+    expect(provider.derive).toHaveBeenCalledWith('{"profile":1,"label":"/wAv"}',signal)
   })
   it('captures each label before asynchronous verifier initialization', async () => {
     let ready
@@ -29,9 +29,9 @@ describe('client-facing coordinate derivation', () => {
     const load = vi.spyOn(verifier, 'loadBrowserVerifier').mockReturnValue(initialization)
     try {
       const label = new Uint8Array(8)
-      const zero = deriveCoordinate({ profile: 3, label })
+      const zero = deriveCoordinate({ profile: 1, label })
       label[7] = 1
-      const one = deriveCoordinate({ profile: 3, label })
+      const one = deriveCoordinate({ profile: 1, label })
       label[7] = 2
       ready({ derive: async request => {
         const bytes = Uint8Array.from(atob(JSON.parse(request).label), c => c.charCodeAt(0))
@@ -42,7 +42,7 @@ describe('client-facing coordinate derivation', () => {
   })
   it('rejects malformed Core replies and unsupported profiles', async () => {
     for (const response of [{kind:'index',index:42},{kind:'index',index:'01'},{kind:'index',index:'18446744073709551616'},{kind:'key',key:'AA=='},{error:'unsupported profile'}]) {
-      await expect(deriveCoordinate({profile:3,label:new Uint8Array(8),provider:{derive:async()=>JSON.stringify(response)}})).rejects.toThrow()
+      await expect(deriveCoordinate({profile:1,label:new Uint8Array(8),provider:{derive:async()=>JSON.stringify(response)}})).rejects.toThrow()
     }
   })
 })

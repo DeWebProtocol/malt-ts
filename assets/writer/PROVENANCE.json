@@ -1,13 +1,13 @@
 {
   "schema": "malt.ts-writer.provenance/v1",
   "source_repository": "https://github.com/DeWebProtocol/malt-ts.git",
-  "build_inputs_sha256": "58a1613c93716a5e173bc64ff281a711de5a598ab66717aa6f35a24d7ea5ee30",
+  "build_inputs_sha256": "154a0b0c42df5a9f40bdb68c9b409be25dbe2cf4794d9635b2ad0d8126b3d1da",
   "core": {
     "module_path": "github.com/dewebprotocol/malt-core",
-    "module_version": "v0.0.12",
+    "module_version": "v0.0.13-rc.1",
     "source_repository": "https://github.com/DeWebProtocol/malt-core.git",
-    "source_commit": "584040893dd694ef2329436c563b5e55677fe965",
-    "module_sum": "h1:l1b1UAuXsaLmjQPSICGyyBJwVFT/wdF3JhusVEEvM3A=",
+    "source_commit": "22a7bfea8481761c3d40ab337a75b1b0ea465d1f",
+    "module_sum": "h1:14+lT+LopTQmXP5g7E/N580plp4LqXO2IPhX3/MHA1s=",
     "go_mod_sum": "h1:ZazlMUqApVu/901aRpyTrdm1Zg+gTwlkLhIxtPgbOkE="
   },
   "target": "js/wasm",

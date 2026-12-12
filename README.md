@@ -11,9 +11,9 @@ writer semantics independently in TypeScript.
 
 ## Version and Core release
 
-The package asset binding is `0.0.9-rc.4`, built against the published
-`malt-core v0.0.12` release at commit
-`584040893dd694ef2329436c563b5e55677fe965`.
+The package asset binding is `0.0.9-rc.5`, built against the published
+`malt-core v0.0.13-rc.1` release at commit
+`22a7bfea8481761c3d40ab337a75b1b0ea465d1f`.
 [`malt-core.lock.json`](./malt-core.lock.json) binds that tag, commit, Go module
 checksums. The `malt.ts-core-lock/v2` lock binds Core source only; Core WASM
 assets are not required. This repository exclusively owns WASM entrypoints,
@@ -172,7 +172,7 @@ session snapshot compatibility APIs. Worker readiness requires the complete
 current ABI. There are no forwarding aliases or optional old-runtime exports.
 
 The `malt-core.lock.json` and packaged binary assets identify the published
-Core `v0.0.12` release. Its current host and batch APIs are bound to the
+Core `v0.0.13-rc.1` release. Its current host and batch APIs are bound to the
 exact release tag, source commit, and module checksums.
 Source integration checks remain separate from this published release binding.
 
