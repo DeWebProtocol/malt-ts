@@ -35,6 +35,7 @@ if (kind === 'verifier') {
   assert.deepEqual(derive(1, key), {kind:'key', key: Buffer.from(key).toString('base64')})
   assert.deepEqual(derive(2, new TextEncoder().encode('@payload')), {kind:'key', key: 'WG2RKG7FVDG1oDI45hXWKHCvy9y+sUC28l0lMcxB8kc='})
   for (const id of [0, 3, 255]) assert(derive(id, key).error)
+  assert.match(derive(2, new Uint8Array()).error, /nonempty/)
   for (const bytes of [new Uint8Array(), new TextEncoder().encode('42'), new Uint8Array(33)]) assert(derive(1, bytes).error)
   for (const vector of corpus.vectors) {
     const result = JSON.parse(globalThis[name](JSON.stringify(vector.verification)))
@@ -52,7 +53,7 @@ if (kind === 'verifier') {
   const state = { descriptor: { layout: 1, derivation_profile: 2, vc_profile: id }, entries: [
     { label: 'YS9i', target: { '/': 'bafkqaaa' } },
     { label: 'QHBheWxvYWQ=', target: { '/': 'bafkqaaa' } },
-    { label: '', target: { '/': 'bafkqaaa' } }
+    { label: 'AA==', target: { '/': 'bafkqaaa' } }
   ] }
   const candidate = JSON.parse(await globalThis[name](new TextEncoder().encode(JSON.stringify(state))))
   const expected = corpus.vectors.find(v => v.id === `profile-${id}.opaque-label`)
@@ -70,6 +71,8 @@ if (kind === 'verifier') {
   const emptyCell = corpus.vectors.find(vector => vector.id === `profile-${id}.empty-list-cell`)
   assert.equal(sparseCandidate.root, emptyCell.verification.request.root, 'sparse List Root differs from Core')
   await assert.rejects(() => globalThis[name]('{}'))
+  const emptyLabel = { ...state, entries: [{ label: '', target }] }
+  await assert.rejects(() => globalThis[name](new TextEncoder().encode(JSON.stringify(emptyLabel))), /nonempty/)
   state.descriptor.layout = 255
   await assert.rejects(() => globalThis[name](new TextEncoder().encode(JSON.stringify(state))))
   state.descriptor.layout = 1

@@ -11,9 +11,9 @@ writer semantics independently in TypeScript.
 
 ## Version and Core release
 
-The package asset binding is `0.0.9-rc.5`, built against the published
-`malt-core v0.0.13-rc.1` release at commit
-`22a7bfea8481761c3d40ab337a75b1b0ea465d1f`.
+The package asset binding is `0.0.9-rc.6`, built against the published
+`malt-core v0.0.13-rc.2` release at commit
+`913a2022849ba492cae89520f0349737875a3a6d`.
 [`malt-core.lock.json`](./malt-core.lock.json) binds that tag, commit, Go module
 checksums. The `malt.ts-core-lock/v2` lock binds Core source only; Core WASM
 assets are not required. This repository exclusively owns WASM entrypoints,
@@ -107,7 +107,9 @@ indices as eight unsigned big-endian bytes, and `encodeKeyLabel(Uint8Array)`
 serializes Direct 32-byte keys. `deriveCoordinate({profile, label})` executes
 Core derivation in the verifier Worker and returns a key or a bigint index.
 JavaScript performs no label hashing or application path normalization.
-Map layout 1 authenticates original label bytes and targets. Distinct labels at
+Map layout 1 authenticates original label bytes and targets. Labels must contain
+at least one byte. A single zero byte is valid, and applications define any
+separator restrictions. Distinct labels at
 the same full coordinate are errors. List layout 2 authenticates indexed
 bindings and permits empty cells below the count. Both use Root V=0.
 When upgrading from layouts 4/3, rebuild both kinds of tree from the original
@@ -172,7 +174,7 @@ session snapshot compatibility APIs. Worker readiness requires the complete
 current ABI. There are no forwarding aliases or optional old-runtime exports.
 
 The `malt-core.lock.json` and packaged binary assets identify the published
-Core `v0.0.13-rc.1` release. Its current host and batch APIs are bound to the
+Core `v0.0.13-rc.2` release. Its current host and batch APIs are bound to the
 exact release tag, source commit, and module checksums.
 Source integration checks remain separate from this published release binding.
 
