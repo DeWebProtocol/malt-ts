@@ -1,9 +1,9 @@
 {
   "schema": "malt.ts-core-lock/v2",
   "module_path": "github.com/dewebprotocol/malt-core",
-  "module_version": "v0.0.13-rc.1",
+  "module_version": "v0.0.13-rc.2",
   "source_repository": "https://github.com/DeWebProtocol/malt-core.git",
-  "source_commit": "22a7bfea8481761c3d40ab337a75b1b0ea465d1f",
-  "module_sum": "h1:14+lT+LopTQmXP5g7E/N580plp4LqXO2IPhX3/MHA1s=",
+  "source_commit": "913a2022849ba492cae89520f0349737875a3a6d",
+  "module_sum": "h1:5PmMqbm5VIZ6xab/aW6Ye5zOc+NK8YaiXSxVAw5P9aY=",
   "go_mod_sum": "h1:ZazlMUqApVu/901aRpyTrdm1Zg+gTwlkLhIxtPgbOkE="
 }
