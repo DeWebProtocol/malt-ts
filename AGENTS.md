@@ -3,7 +3,7 @@
 ## Scope
 
 This repository owns the stable TypeScript/JavaScript distribution of MALT:
-public browser APIs, type declarations, Worker lifecycle, reproducible browser
+public client modules, type declarations, Worker lifecycle, reproducible browser
 WASM packaging, npm documentation, and bundler integration.
 
 This is the sole owner of Go/WASM entrypoints, compilation, browser conformance
@@ -23,8 +23,10 @@ the combined MALT workspace.
   a branch, or a floating module version for a release build.
 - Keep the raw Go/WASM global ABI internal. The supported consumer contract is
   the package export surface and its TypeScript declarations.
-- Do not add Gateway HTTP, account, Bucket, authorization, deployment,
-  trusted-root, UnixFS, or product cache policy here.
+- Keep generic Bucket sessions, data provider clients, KMS adapters and their
+  public types here. The authenticated host supplies app identity and grants.
+  Gateway policy, account administration, deployment, trusted-root selection,
+  UnixFS projection, extension UI and product caches stay in their owners.
 - Preserve fail-closed verification against a caller-selected root and query.
   Writer results are candidates, not publication, freshness, or trust proofs.
 

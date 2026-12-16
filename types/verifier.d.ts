@@ -58,3 +58,11 @@ export declare function createAuthenticationVerification(options: {
 export declare function verifyAuthenticationLocally(options: Omit<LocalVerificationOptions, 'request'> & {
   request: AuthenticationRequest
 }): Promise<VerificationResult>
+
+export const verifier: Readonly<{
+  load: typeof loadBrowserVerifier
+  lease: typeof createBrowserVerifierLease
+  release: typeof releaseBrowserVerifier
+  verify: typeof verifyAuthenticationLocally
+  prepare: typeof createAuthenticationVerification
+}>

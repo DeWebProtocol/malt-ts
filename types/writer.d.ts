@@ -66,3 +66,10 @@ export declare class BrowserMaltWriterRouter {
 }
 
 export declare function createBrowserMaltWriter(options?: BrowserMaltWriterOptions): Promise<BrowserMaltWriterRouter>
+
+export const writer: Readonly<{
+  create: typeof createBrowserMaltWriter
+  capabilities: typeof browserWriterCapabilities
+  assets: typeof browserWriterAssetURLs
+  selectIPAProfile: typeof selectIPAWriterProfile
+}>
