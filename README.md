@@ -1,13 +1,15 @@
 # MALT TypeScript SDK
 
 `@dewebprotocol/malt` is the supported TypeScript/JavaScript boundary for
-running the MALT authentication verifier and writer in browsers. It packages a
+working with Buckets, key providers, verification and writing. It packages a
 stable API, type declarations, Worker lifecycle management, reproducible WASM
 assets, and Vite integration.
 
 MALT Core remains the normative implementation and protocol source of truth.
 This repository does not implement commitments, ProofLists, CID rules, or
 writer semantics independently in TypeScript.
+
+The shared key management code ships with [Apache-2.0](./LICENSE-APACHE).
 
 ## Version and Core release
 
@@ -23,6 +25,107 @@ Release builds must never resolve a mutable Core branch or `latest` alias. A
 new Core release is adopted through a lock-file change and conformance run
 before a new npm package is published. Package versions remain `v0.0.x` until
 MALT Core publishes `v0.1.0`.
+
+## Application modules
+
+Use one package for data access, keys, Bucket sessions and local authentication.
+The five named objects are also available from individual entry points.
+
+```ts
+import { bucket, kms, provider, verifier, writer } from '@dewebprotocol/malt'
+```
+
+| Import | Purpose |
+| --- | --- |
+| `import { bucket } from '@dewebprotocol/malt/bucket'` | List and create ordinary Buckets, open a scoped session, inspect versions and create branches |
+| `import { writer } from '@dewebprotocol/malt/writer'` | Start a WASM writer with `writer.create()` |
+| `import { verifier } from '@dewebprotocol/malt/verifier'` | Load a verifier and check evidence locally with `verifier.verify()` |
+| `import { kms } from '@dewebprotocol/malt/kms'` | Use local keys, a custom adapter or the MALT Extension |
+| `import { provider } from '@dewebprotocol/malt/provider'` | Connect to a Gateway, an in-memory fixture or the local daemon control plane |
+
+Importing the modules starts no Worker, opens no key store and makes no
+network request. The existing low-level writer and verifier exports remain
+available.
+
+### Open an ordinary Bucket
+
+```ts
+import { bucket, kms, provider } from '@dewebprotocol/malt'
+
+const remote = provider.gateway('https://gateway.example.com')
+const signer = kms.extension()
+try {
+  const storage = await bucket.open('bkt_example', {provider: remote, kms: signer})
+  try {
+    const head = await storage.head()
+    console.log(head.revision)
+  } finally {
+    await storage.close()
+  }
+} finally {
+  signer.disconnect()
+}
+```
+
+The trusted host selects the implementation. The default access is
+`read` and the default app is `unixfs`. Pass `access: 'write'` to sign a
+structured client commit or create a branch. The data provider supplies
+the authenticated tenant and principal. A signature identifies a device.
+The Gateway still enforces login and Bucket permissions. Commit and Head
+responses are observations. Verify evidence against a root selected by the
+caller before using it as trusted state.
+
+```ts
+const remote = provider.memory()
+const signer = kms.builtin()
+const docs = await bucket.create({provider: remote, name: 'Docs'})
+const session = await bucket.open(docs.id, {
+  provider: remote, kms: signer, appId: 'editor', access: 'write'
+})
+try {
+  console.log(await session.publicKey())
+  console.log(await session.branches())
+} finally {
+  await session.close()
+}
+```
+
+- `provider.gateway(url)` uses same-origin cookies. An HTTPS site uses
+  `/api` by default. Bare loopback addresses use the direct service path.
+  For explicit routing, pass an API base without `/v1`, or pass
+  `{apiPath: ''}` or `{apiPath: '/api'}` on a bare origin.
+  `{apiKey}` selects bearer authentication and omits cookies.
+- `provider.memory()` provides isolated Bucket metadata and version fixtures
+  for testing. It neither persists file data nor emulates server publication.
+- `provider.daemon('http://malt.local', {fetch: ipcFetch})` needs a host
+  bridge to the private Unix socket or Windows named pipe. It supports
+  `health()`, `roots()`, `root(alias)` and `mounts()`. The daemon exposes
+  a separate control plane and cannot be passed to `bucket.open`.
+
+### Key management and authorization
+
+`kms.builtin()` is for a trusted application origin. `kms.custom(adapter)`
+injects the same local interface with a public key function and optional
+signing and local encryption functions. The host can supply an
+`authorize(scope, access, {prompt})` callback to `bucket.open` for local
+providers. Verify the calling application independently. Deny by returning
+null or throwing. Return `{revision}` with a nonempty string for a grant.
+Change it after revocation. Only opening a session can prompt. The host
+must allow identity checks when using `publicKey()`. Without a callback
+the local host trusts its own application within the active account and
+Bucket permissions. Keep untrusted scripts off that origin.
+
+`kms.extension()` connects to the configured MALT Extension, which owns
+its grants. A rejection or disconnect does not select another signer.
+Close each session when finished. Disconnect the transport when changing
+accounts or leaving the application. A trusted runtime that already manages
+login and authorization can use `kms.connect`, `kms.host` and `kms.vault`
+directly. See [KMS types](./types/kms.d.ts) for the host contract.
+
+Encrypted Buckets open in the extension's own file manager. Web sessions
+cannot decrypt them. A local vault's optional `encrypt` and `decrypt` methods
+use a separate local envelope with an installation-specific key. Clearing
+browser storage can permanently remove access to those envelopes.
 
 ## Browser API
 

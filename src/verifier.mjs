@@ -487,3 +487,11 @@ export async function verifyAuthenticationLocally({ request, result,
     return invalidResult(request?.profile || authenticationPathVerifierProfile, error)
   }
 }
+
+export const verifier = Object.freeze({
+  load: loadBrowserVerifier,
+  lease: createBrowserVerifierLease,
+  release: releaseBrowserVerifier,
+  verify: verifyAuthenticationLocally,
+  prepare: createAuthenticationVerification
+})

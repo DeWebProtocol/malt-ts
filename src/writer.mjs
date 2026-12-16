@@ -516,3 +516,10 @@ export async function createBrowserMaltWriter({
     onStatus
   })
 }
+
+export const writer = Object.freeze({
+  create: createBrowserMaltWriter,
+  capabilities: browserWriterCapabilities,
+  assets: browserWriterAssetURLs,
+  selectIPAProfile: selectIPAWriterProfile
+})

@@ -1,7 +1,7 @@
 {
   "name": "@dewebprotocol/malt",
   "version": "0.0.9-rc.6",
-  "description": "Stable TypeScript and browser WASM SDK for MALT",
+  "description": "MALT JavaScript and TypeScript SDK for Buckets, providers, key management and authenticated data",
   "type": "module",
   "license": "Apache-2.0",
   "repository": {
@@ -17,6 +17,7 @@
     "types/",
     "vite/",
     "LICENSE",
+    "LICENSE-APACHE",
     "README.md",
     "malt-core.lock.json"
   ],
@@ -45,7 +46,19 @@
       "types": "./types/vite.d.ts",
       "import": "./vite/index.mjs"
     },
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./bucket": {
+      "types": "./types/bucket.d.ts",
+      "import": "./src/bucket.mjs"
+    },
+    "./kms": {
+      "types": "./types/kms.d.ts",
+      "import": "./src/kms.mjs"
+    },
+    "./provider": {
+      "types": "./types/provider.d.ts",
+      "import": "./src/provider.mjs"
+    }
   },
   "scripts": {
     "test": "vitest run",

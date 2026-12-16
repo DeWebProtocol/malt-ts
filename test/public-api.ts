@@ -1,4 +1,5 @@
 import {
+  bucket, kms, provider, writer, verifier,
   createBrowserMaltWriter,
   createBrowserVerifierLease,
   loadBrowserVerifier,
@@ -36,3 +37,26 @@ void createBrowserMaltWriter({}).then(async writer => {
 // @ts-expect-error retired query profiles are not accepted by the public verifier
 const retiredQuery: import("../types/verifier").AuthenticationRequest = { profile: "malt.authentication/4", root: "root", operation: "resolve", steps: [] }
 void retiredQuery
+
+import { bucket as directBucket } from '@dewebprotocol/malt/bucket'
+import { provider as directProvider } from '@dewebprotocol/malt/provider'
+import { kms as directKms } from '@dewebprotocol/malt/kms'
+import { writer as directWriter } from '@dewebprotocol/malt/writer'
+import { verifier as directVerifier } from '@dewebprotocol/malt/verifier'
+
+async function example() {
+  const remote = provider.gateway('https://gateway.example.com')
+  const storage = await bucket.open('docs', { provider: remote, kms: kms.extension() })
+  await storage.head()
+  await storage.close()
+  const local = directProvider.memory()
+  const created = await directBucket.create({provider: local, name: 'Demo'})
+  const session = await directBucket.open(created.id, {provider: local, kms: directKms.builtin(), access:'write'})
+  await session.createBranch({name:'work'})
+  await session.close()
+  const handle: typeof writer = directWriter
+  const checker: typeof verifier = directVerifier
+  void handle.create()
+  void checker.lease()
+}
+void example
