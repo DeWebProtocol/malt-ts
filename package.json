@@ -51,6 +51,10 @@
       "types": "./types/bucket.d.ts",
       "import": "./src/bucket.mjs"
     },
+    "./sync": {
+      "types": "./types/sync.d.ts",
+      "import": "./src/sync.mjs"
+    },
     "./kms": {
       "types": "./types/kms.d.ts",
       "import": "./src/kms.mjs"

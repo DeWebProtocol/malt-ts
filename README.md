@@ -102,6 +102,62 @@ try {
   `health()`, `roots()`, `root(alias)` and `mounts()`. The daemon exposes
   a separate control plane and cannot be passed to `bucket.open`.
 
+### Following the main Head
+
+Opt into synchronization when opening an ordinary Bucket. This example uses
+an independently selected Root and commit ID. A host following new versions
+can supply an asynchronous policy that checks signatures, authorizations and
+the locally reconstructed Root before approving each update.
+
+```ts
+const storage = await bucket.open('bkt_example', {
+  provider: remote, kms: signer, access: 'write',
+  sync: {
+    mode: 'notify',
+    pollInterval: 30_000,
+    verify: ({ head, commit }) =>
+      commit !== null && commit.id === trustedCommitId && head.root === trustedRoot,
+    onError: error => console.warn('Head watch', error)
+  }
+})
+try {
+  storage.on('headChanged', ({ current }) => console.log('Observed', current.revision))
+  storage.on('headSelected', ({ current }) => console.log('Selected', current.revision))
+  await storage.sync()
+  const base = await storage.beginEdit()
+  // Keep base.revision, base.commit_id and base.root through signing and publication.
+  // Call endEdit only after successful publication or an explicit discard.
+  console.log(base.root)
+  await storage.endEdit()
+} finally {
+  await storage.close()
+}
+```
+
+- Omitting `sync` or choosing `manual` disables background requests.
+  `refresh()` observes main and `sync()` also attempts to select it.
+- `notify` (the default for `sync: {}`) updates `remoteHead` in the background.
+  `auto` additionally attempts selection when there is no active edit.
+- All selection requires an explicit `true` from `verify`. It receives the
+  session scope, the previous local Head, the candidate Head, its matching
+  commit (null on an empty main) and a cancellation signal. Stage data
+  during verification and publish it to the UI on `headSelected`. The
+  in-memory `localHead` stays unchanged if verification fails or a newer
+  revision supersedes the candidate. Keep durable trust anchors in the host.
+- `beginEdit()` pins the verified selection as `workingBase`. A competing
+  publication can advance `remoteHead`, but signing still checks the original
+  revision, commit ID and Root. `endEdit()` unpins the base and lets auto mode
+  verify the latest observation. The application owns edits and publication.
+
+The Gateway provider prefers server-sent events. On disconnect the watcher
+checks main immediately and retries after the polling interval (30 seconds by
+default). Providers without a stream use polling. A hidden page pauses the
+watch. Returning to the page, focusing the window or going online checks for
+updates. Call the unsubscribe function returned by `on()` to remove a listener,
+or `close()` to stop the session. Hosts with their own lifecycle can import
+`watchHead` and `readHeadEvents` from `@dewebprotocol/malt/sync` for transport
+alone. They must validate the identity, revision and trust of each observation.
+
 ### Key management and authorization
 
 `kms.builtin()` is for a trusted application origin. `kms.custom(adapter)`

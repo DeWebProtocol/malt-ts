@@ -44,11 +44,33 @@ import { kms as directKms } from '@dewebprotocol/malt/kms'
 import { writer as directWriter } from '@dewebprotocol/malt/writer'
 import { verifier as directVerifier } from '@dewebprotocol/malt/verifier'
 
+import { watchHead, readHeadEvents } from '@dewebprotocol/malt/sync'
+
 async function example() {
   const remote = provider.gateway('https://gateway.example.com')
   const storage = await bucket.open('docs', { provider: remote, kms: kms.extension() })
   await storage.head()
   await storage.close()
+  const verified = await bucket.open('docs', {
+    provider: remote, kms: kms.builtin(), access: 'write',
+    sync: { mode: 'auto', verify: async ({head, commit}) => head.revision === 0 && commit === null }
+  })
+  const off = verified.on('headChanged', ({current}) => void current.commit_id)
+  await verified.sync()
+  const base = await verified.beginEdit()
+  await verified.endEdit()
+  void [base.root, verified.localHead, verified.remoteHead, verified.workingBase]
+  off()
+  await verified.close()
+  const stop = watchHead({
+    read: signal => remote.head('docs', signal),
+    stream: async (signal, emit) => remote.streamHead?.('docs', signal, emit),
+    onHead: head => void head.revision
+  })
+  stop()
+  void readHeadEvents
+  // @ts-expect-error automatic selection requires a trust policy
+  void bucket.open('docs', { provider: remote, kms: kms.builtin(), sync: { mode: 'auto' } })
   const local = directProvider.memory()
   const created = await directBucket.create({provider: local, name: 'Demo'})
   const session = await directBucket.open(created.id, {provider: local, kms: directKms.builtin(), access:'write'})
