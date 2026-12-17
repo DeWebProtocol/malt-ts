@@ -1,5 +1,6 @@
 import { canonicalGateway, identifier } from './scope.mjs'
 import { connect } from './kms/client.mjs'
+import { createHeadState } from './bucket-head.mjs'
 
 function requireAccess(metadata, scope, access) {
   if (metadata.id !== scope.bucketId || metadata.tenant_id !== scope.tenantId) {
@@ -17,7 +18,8 @@ function requireAccess(metadata, scope, access) {
 
 // The trusted application chooses its data provider and signer. Identity
 // comes from the provider. A signing grant never replaces the server ACL.
-async function open(bucketId, { provider, kms, appId = 'unixfs', access = 'read', authorize }) {
+async function open(bucketId, { provider, kms, appId = 'unixfs', access = 'read', authorize, sync }) {
+  const options = sync === undefined ? undefined : { ...sync }
   identifier(bucketId)
   identifier(appId)
   if (!['read', 'write'].includes(access)) throw new TypeError('Invalid Bucket access')
@@ -72,10 +74,33 @@ async function open(bucketId, { provider, kms, appId = 'unixfs', access = 'read'
     return result
   }
 
+  async function close() {
+    if (closed) return
+    closed = true
+    heads?.dispose()
+    // Only the local host is per-Bucket. One extension port can serve multiple Buckets.
+    try { await session.close() } finally { if (local) client.disconnect() }
+  }
+  let heads
+  try {
+    heads = createHeadState({ scope, provider, check, live, sync: options })
+  } catch (error) {
+    await close()
+    throw error
+  }
+
   return Object.freeze({
     bucketId, access, expiresAt: session.expiresAt, scope,
     metadata: Object.freeze({ ...metadata }),
-    check,
+    check, close,
+    get remoteHead() { return heads.remoteHead },
+    get localHead() { return heads.localHead },
+    get workingBase() { return heads.workingBase },
+    on: heads.on,
+    refresh: heads.refresh,
+    sync: heads.sync,
+    beginEdit: heads.beginEdit,
+    endEdit: heads.endEdit,
     head: () => operation('read', () => provider.head(bucketId)),
     branches: () => operation('read', () => provider.branches(bucketId)),
     commit: id => operation('read', () => provider.commit(bucketId, id)),
@@ -86,7 +111,19 @@ async function open(bucketId, { provider, kms, appId = 'unixfs', access = 'read'
     publicKey: () => operation('read', () => client.publicKey()),
     async signCommit(request, createdAt) {
       const push = structuredClone(request)
-      return operation('write', () => session.signCommit(push, createdAt))
+      const base = heads.workingBase
+      const matches = () => {
+        if (base !== heads.workingBase || (base && (push.base_revision !== base.revision ||
+            (push.base_commit ?? '') !== (base.commit_id ?? '') || (push.base_root ?? '') !== (base.root ?? '')))) {
+          throw new Error('Commit does not match the working base')
+        }
+      }
+      return operation('write', async () => {
+        matches()
+        const signed = await session.signCommit(push, createdAt)
+        matches()
+        return signed
+      })
     },
     async encrypt(bytes) {
       // Authorization can await a user prompt. The caller may reuse the buffer.
@@ -97,12 +134,6 @@ async function open(bucketId, { provider, kms, appId = 'unixfs', access = 'read'
     async decrypt(envelope) {
       const sealed = structuredClone(envelope)
       return operation('read', () => session.decrypt(sealed))
-    },
-    async close() {
-      if (closed) return
-      closed = true
-      // Only the local host is per-Bucket. One extension port can serve multiple Buckets.
-      try { await session.close() } finally { if (local) client.disconnect() }
     }
   })
 }

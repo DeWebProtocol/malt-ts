@@ -68,9 +68,10 @@ export interface BucketProvider {
   getBucket(id: string): Promise<BucketMetadata>
   listBuckets(): Promise<BucketMetadata[]>
   createBucket(input: CreateBucketOptions): Promise<BucketMetadata>
-  head(id: string): Promise<BucketRef>
+  head(id: string, signal?: AbortSignal): Promise<BucketRef>
+  streamHead?(id: string, signal: AbortSignal, emit: (head: BucketRef) => void | Promise<void>): Promise<void>
   branches(id: string): Promise<BucketRef[]>
-  commit(id: string, commitId: string): Promise<BucketCommit>
+  commit(id: string, commitId: string, signal?: AbortSignal): Promise<BucketCommit>
   createBranch(id: string, input: CreateBranchOptions): Promise<BucketRef>
 }
 

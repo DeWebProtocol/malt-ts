@@ -1,4 +1,6 @@
+import { ref } from './bucket-head.mjs'
 import { canonicalGateway, identifier } from './scope.mjs'
+import { readHeadEvents } from './sync.mjs'
 
 // These adapters return observations. An HTTP response (even a commit carrying
 // a signature) never establishes a trusted Root or proves a state transition.
@@ -12,12 +14,12 @@ function transport(base, fetcher, apiKey, cookies) {
   if (apiKey !== undefined && (typeof apiKey !== 'string' || !/^[!-~]+$/.test(apiKey))) {
     throw new TypeError('Invalid API key')
   }
-  return async (path, body) => {
-    const headers = { Accept: 'application/json' }
+  return async (path, body, signal, emit) => {
+    const headers = { Accept: emit ? 'text/event-stream' : 'application/json' }
     if (apiKey) headers.Authorization = 'Bearer ' + apiKey
     if (body) headers['Content-Type'] = 'application/json'
     const response = await fetcher(base + path, {
-      method: body ? 'POST' : 'GET', headers, body: JSON.stringify(body),
+      method: body ? 'POST' : 'GET', headers, body: JSON.stringify(body), signal,
       credentials: !apiKey && cookies ? 'same-origin' : 'omit',
       cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer'
     })
@@ -25,7 +27,7 @@ function transport(base, fetcher, apiKey, cookies) {
       await response.body?.cancel()
       fail('Unexpected provider response, HTTP ' + response.status, response.status)
     }
-    return response.json()
+    return emit ? readHeadEvents(response, signal, emit) : response.json()
   }
 }
 
@@ -65,17 +67,6 @@ function branchOptions(input) {
   return commit_id === undefined ? { name } : { name, from_commit: identifier(commit_id) }
 }
 
-function ref(r, id, expected) {
-  const validName = r.kind === 'main' ? r.name === 'main'
-    : r.kind === 'explicit' ? /^heads\/.+/.test(r.name) : r.kind === 'conflict' && /^conflicts\/.+/.test(r.name)
-  if (r.bucket_id !== id || !validName || typeof r.name !== 'string' || (expected && r.name !== expected) ||
-      r.state !== 'open' || !Number.isSafeInteger(r.revision) || r.revision < 0 ||
-      (r.revision === 0 ? r.commit_id || r.root : !identifier(r.commit_id) || !identifier(r.root))) {
-    throw new Error('Invalid or mismatched Bucket ref')
-  }
-  return r
-}
-
 function commit(c, id, commitId) {
   if (c.bucket_id !== id || identifier(c.id) !== commitId || !identifier(c.root)) {
     throw new Error('Unexpected Bucket commit')
@@ -109,13 +100,16 @@ function gateway(url, { fetch = globalThis.fetch?.bind(globalThis), apiKey, apiP
       if (b.encryption || b.name !== options.name || b.layout !== options.layout) throw new Error('Unexpected created Bucket')
       return metadata(b, b.id)
     },
-    async head(id) { return ref(await request(path(id) + '/head'), id, 'main') },
+    async head(id, signal) { return ref(await request(path(id) + '/head', undefined, signal), id, 'main') },
+    async streamHead(id, signal, emit) {
+      return request(path(id) + '/head/events', undefined, signal, value => emit(ref(value, id, 'main')))
+    },
     async branches(id) {
       const { branches } = await request(path(id) + '/branches')
       return list(branches, r => ref(r, id).name)
     },
-    async commit(id, commitId) {
-      return commit(await request(path(id) + '/commits/' + segment(commitId)), id, commitId)
+    async commit(id, commitId, signal) {
+      return commit(await request(path(id) + '/commits/' + segment(commitId), undefined, signal), id, commitId)
     },
     async createBranch(id, input) {
       const options = branchOptions(input)
