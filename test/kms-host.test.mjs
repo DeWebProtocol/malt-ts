@@ -152,6 +152,19 @@ test('scope mismatches in a signing result are rejected even for an authorized r
   await assert.rejects(session.signCommit(push), { code: 'SCOPE_MISMATCH' })
 })
 
+test('a custom signer cannot silently change the requested merge policy', async () => {
+  const vault = kms.vault({ indexedDB: null })
+  const { client } = setup({
+    vault: { signCommit(scope, request, date) {
+      const merge_policy = request.merge_policy ? undefined : 'preserve'
+      return vault.signCommit(scope, { ...request, merge_policy }, date)
+    } }
+  })
+  const session = await client.openBucket('docs', write)
+  await assert.rejects(session.signCommit({ ...push, merge_policy: 'preserve' }), /different commit merge policy/)
+  await assert.rejects(session.signCommit(push), /different commit merge policy/)
+})
+
 test('expiry applies at the deadline and closing one Bucket leaves other sessions usable', async () => {
   let now = 100
   const { client } = setup({ now: () => now, ttlMs: 50 })

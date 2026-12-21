@@ -46,7 +46,13 @@ export function connect({kms, gateway, tenantId, principalId, appId}) {
           if (await invoke('check', {access:required}) !== true) throw new Error('Bucket permission denied')
           return true
         },
-        signCommit: (request, createdAt) => invoke('signCommit', {request, createdAt}),
+        async signCommit(request, createdAt) {
+          const policy = request.merge_policy
+          if (policy !== undefined && policy !== 'preserve') throw new Error('Invalid merge policy')
+          const signed = await invoke('signCommit', {request, createdAt})
+          if (signed?.merge_policy !== policy) throw new Error('KMS returned a different commit merge policy')
+          return signed
+        },
         encrypt: async plaintext => invoke('encrypt', {plaintext:encodeBytes(plaintext)}),
         decrypt: async envelope => decodeBytes(await invoke('decrypt', {envelope})),
         async close() {
