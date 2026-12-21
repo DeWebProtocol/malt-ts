@@ -24,6 +24,8 @@ export interface PushRequest {
   base_commit?: string
   base_root?: string
   message?: string
+  /** Keep a stale candidate on a conflict branch instead of auto-merging. */
+  merge_policy?: 'preserve'
 }
 
 export interface SignedCommit {
@@ -41,6 +43,7 @@ export interface SignedCommit {
   base_root: string
   parents: string[]
   message: string
+  merge_policy?: 'preserve'
 }
 
 export interface Envelope {

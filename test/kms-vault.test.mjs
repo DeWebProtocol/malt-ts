@@ -63,6 +63,10 @@ test('reads the account device key and matches the Go vector and a follow-up Con
   })
   const first = await vault.signCommit(scope, push, 1777000123456)
   assert.equal(first.id, 'cmt_r7T0DCYY-tZ70PvC6n_ZX-KRJ3g2_MyKPukCUyH84uQ')
+  assert.equal(Object.hasOwn(first, 'merge_policy'), false)
+  const preserved = await vault.signCommit(scope, { ...push, merge_policy: 'preserve' }, 1777000123456)
+  assert.equal(preserved.merge_policy, 'preserve')
+  assert.equal(preserved.id, 'cmt_AetVUHTZf6_4ws1m8jCCXDRXnA0q8iQCY6BRBisKiTA')
   const next = await vault.signCommit(scope, {
     push_id: 'next', base_revision: 3, base_root: first.root, candidate_root: 'bafkqaalb',
     message: 'next', base_commit: first.id
@@ -87,8 +91,11 @@ test('parallel signers converge on one non-exportable key, with separate account
 
 test('signs only structured client pushes and snapshots arguments before async key access', async () => {
   const vault = kms.vault({ indexedDB: null })
-  for (const extra of ['author', 'bucket_id', 'signer', 'branch', 'merge_policy', 'parents', 'bytes', 'format']) {
+  for (const extra of ['author', 'bucket_id', 'signer', 'branch', 'parents', 'bytes', 'format']) {
     await assert.rejects(vault.signCommit(scope, { ...push, [extra]: 'bad' }), /Unexpected fields/)
+  }
+  for (const merge_policy of ['', null, false, 'unknown', ' preserve', ['preserve']]) {
+    await assert.rejects(vault.signCommit(scope, { ...push, merge_policy }), /Invalid merge policy/)
   }
   for (const patch of [
     { push_id: ['wrong'] }, { push_id: '字'.repeat(86) }, { candidate_root: '' }, { message: '\ud800' },

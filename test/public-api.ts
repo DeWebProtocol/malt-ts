@@ -74,6 +74,12 @@ async function example() {
   const local = directProvider.memory()
   const created = await directBucket.create({provider: local, name: 'Demo'})
   const session = await directBucket.open(created.id, {provider: local, kms: directKms.builtin(), access:'write'})
+  const request = {push_id: 'first', candidate_root: 'bafkqaaa', base_revision: 0}
+  const signed = await session.signCommit({...request, merge_policy: 'preserve'})
+  const policy: 'preserve' | undefined = signed.merge_policy
+  void policy
+  // @ts-expect-error only conflict preservation can be explicitly requested
+  void session.signCommit({...request, merge_policy: 'other'})
   await session.createBranch({name:'work'})
   await session.close()
   const handle: typeof writer = directWriter

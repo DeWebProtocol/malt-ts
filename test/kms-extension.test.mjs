@@ -103,6 +103,12 @@ test('the same SDK session protocol works through a JSON port and a trusted host
   assert.equal(commit.public_key, key.public_key)
   assert.equal(commit.author, 'alice')
   assert.equal(commit.bucket_id, 'docs')
+  const preserved = await session.signCommit({
+    push_id: 'second', candidate_root: 'bafkqaalb', base_revision: 1,
+    base_commit: commit.id, base_root: commit.root, merge_policy: 'preserve'
+  })
+  assert.equal(preserved.merge_policy, 'preserve')
+  assert.deepEqual(preserved.parents, [commit.id])
   await session.close()
   assert.equal(port.requests.at(-1).method, 'close')
   client.disconnect()

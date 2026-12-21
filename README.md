@@ -171,6 +171,13 @@ must allow identity checks when using `publicKey()`. Without a callback
 the local host trusts its own application within the active account and
 Bucket permissions. Keep untrusted scripts off that origin.
 
+When a group of edits must stay together, specify `merge_policy: 'preserve'`
+in the request to `session.signCommit`. Send that same policy with the
+signed commit and keep both unchanged on retry. A stale push can then be
+saved on a conflict branch. Check the publication result before reporting
+success on main. Omit the field to use the provider's normal merge behavior.
+The KMS client rejects a signer that changes the requested policy.
+
 `kms.extension()` connects to the configured MALT Extension, which owns
 its grants. A rejection or disconnect does not select another signer.
 Close each session when finished. Disconnect the transport when changing

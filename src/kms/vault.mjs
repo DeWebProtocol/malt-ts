@@ -1,7 +1,7 @@
 // Trusted host only. The session layer authorizes each operation and supplies
 // the scope. Never expose the vault or accept a scope from an application.
 const utf8 = new TextEncoder()
-const pushFields = ['push_id', 'base_root', 'base_commit', 'base_revision', 'candidate_root', 'message']
+const pushFields = ['push_id', 'base_root', 'base_commit', 'base_revision', 'candidate_root', 'message', 'merge_policy']
 const algorithm = 'A256GCM'
 
 function encode(data) {
@@ -47,8 +47,9 @@ function bucket(scope) {
 }
 
 function clientCommit(scope, request, createdAt = Date.now()) {
-  const { push_id, base_root = '', base_commit = '', base_revision, candidate_root, message = '' } =
+  const { push_id, base_root = '', base_commit = '', base_revision, candidate_root, message = '', merge_policy } =
     record(request, pushFields)
+  if (merge_policy !== undefined && merge_policy !== 'preserve') throw new Error('Invalid merge policy')
   if (utf8.encode(identifier(push_id)).length > 256 ||
       typeof message !== 'string' || message.trim() !== message || /[\uD800-\uDFFF]/u.test(message)) {
     throw new Error('Invalid push ID or message')
@@ -68,17 +69,18 @@ function clientCommit(scope, request, createdAt = Date.now()) {
   return {
     signer: 'client', format: 'ed25519', bucket_id: scope.bucketId, author: scope.principalId,
     created_at: date.toISOString(), push_id, base_revision, root: identifier(candidate_root),
-    base_root, parents: base_commit ? [base_commit] : [], message
+    base_root, parents: base_commit ? [base_commit] : [], message,
+    ...(merge_policy === 'preserve' ? { merge_policy } : {})
   }
 }
 
 // Matches Go nodeapi.Commit.signingBytes for the Console's default-branch
-// client pushes. Credential, branch, merge policy and change set are empty.
+// client pushes. Credential, branch and change set are empty.
 function signingBytes(c) {
   const fields = [
     'MALT Bucket commit', c.signer, c.format, c.public_key, c.bucket_id, c.author,
     '', String(Date.parse(c.created_at)), c.push_id, '', String(c.base_revision),
-    '', c.root, c.base_root, '', c.message, String(c.parents.length), ...c.parents
+    c.merge_policy ?? '', c.root, c.base_root, '', c.message, String(c.parents.length), ...c.parents
   ].map(value => utf8.encode(value))
   const body = new Uint8Array(fields.reduce((size, field) => size + 4 + field.length, 0))
   const view = new DataView(body.buffer)
