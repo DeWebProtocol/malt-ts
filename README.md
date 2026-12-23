@@ -13,8 +13,8 @@ The shared key management code ships with [Apache-2.0](./LICENSE-APACHE).
 
 ## Version and Core release
 
-The package asset binding is `0.0.9-rc.6`, built against the published
-`malt-core v0.0.13-rc.2` release at commit
+The package asset binding is `0.0.9-rc.7`, built against the published
+`malt-core v0.0.13` release at commit
 `913a2022849ba492cae89520f0349737875a3a6d`.
 [`malt-core.lock.json`](./malt-core.lock.json) binds that tag, commit, Go module
 checksums. The `malt.ts-core-lock/v2` lock binds Core source only; Core WASM
@@ -340,7 +340,7 @@ session snapshot compatibility APIs. Worker readiness requires the complete
 current ABI. There are no forwarding aliases or optional old-runtime exports.
 
 The `malt-core.lock.json` and packaged binary assets identify the published
-Core `v0.0.13-rc.2` release. Its current host and batch APIs are bound to the
+Core `v0.0.13` release. Its current host and batch APIs are bound to the
 exact release tag, source commit, and module checksums.
 Source integration checks remain separate from this published release binding.
 

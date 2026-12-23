@@ -1,6 +1,6 @@
 {
   "name": "@dewebprotocol/malt",
-  "version": "0.0.9-rc.6",
+  "version": "0.0.9-rc.7",
   "description": "MALT JavaScript and TypeScript SDK for Buckets, providers, key management and authenticated data",
   "type": "module",
   "license": "Apache-2.0",
