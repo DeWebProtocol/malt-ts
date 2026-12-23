@@ -25,6 +25,8 @@ export interface PageOptions { limit?: number, cursor?: string }
 export interface Studio {
   /** Resolves on the first verified snapshot from Studio. */
   readonly ready: Promise<Snapshot>
+  /** Window adapter for the React Router HashRouter window prop only. */
+  readonly hashRouterWindow: Window
   /** Call from a user gesture. True means the host received explicit approval to open an HTTPS link. */
   openExternal(url: string): Promise<boolean>
   /** Observe snapshots and status changes. Returns the unsubscribe function. */
