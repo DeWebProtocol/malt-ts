@@ -1,6 +1,6 @@
 {
   "name": "@dewebprotocol/studio-sdk",
-  "version": "0.0.3",
+  "version": "0.0.4",
   "description": "Access verified JSON records in one Studio app Bucket",
   "type": "module",
   "types": "./index.d.ts",

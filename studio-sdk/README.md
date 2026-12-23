@@ -81,6 +81,31 @@ const stopTheme = studio.theme.subscribe(({ scheme, density, motion }) => {
 // Call stopTheme() when the component unmounts.
 ```
 
+## Route between views
+
+Use fragment links such as `<a href="#tasks">Tasks</a>` or assign
+`location.hash = 'tasks'`. For history state use a fragment URL, for example
+`history.pushState({ page: 2 }, '', '#tasks/2')`. Path-based navigation
+to `/tasks` would require a new document and is blocked by Studio.
+
+Vue Router works with `createWebHashHistory()` and the usual route table.
+React Router 7 needs an adapter because it resolves route paths against a
+hierarchical origin, which an `about:srcdoc` frame lacks.
+
+```jsx
+import { HashRouter } from 'react-router'
+import { studio } from '@dewebprotocol/studio-sdk'
+
+export function AppRouter({ children }) {
+  return <HashRouter window={studio.hashRouterWindow}>{children}</HashRouter>
+}
+```
+
+Use `studio.hashRouterWindow` only for this prop. It supplies a local URL
+parsing base and delegates history and events to the real frame. It leaves
+the browser globals alone. In the local HTTP development host it returns
+the regular browser window. Test Back and Forward in Studio Local preview.
+
 ## Open a link outside Studio
 
 Call `studio.openExternal(url)` directly from a user action in the focused app.

@@ -16,6 +16,7 @@ test('binds one parent port, scopes commits to snapshots and reports queue decis
   })
 
   const { studio } = await import('../index.js')
+  assert.equal(studio.hashRouterWindow, globalThis)
   await assert.rejects(studio.data.list(), /ready/)
   const messages = []
   const port = { postMessage: message => messages.push(structuredClone(message)) }
@@ -113,4 +114,36 @@ test('binds one parent port, scopes commits to snapshots and reports queue decis
   const count = received.length
   send({ ...state, root: 'second', status: 'idle' })
   assert.equal(received.length, count)
+})
+
+test('the srcdoc router adapter reads live fragments and forwards frame events', async t => {
+  const frame = new EventTarget()
+  const location = new URL('about:srcdoc#tasks')
+  location.assign = function (hash) { this.hash = hash }
+  Object.assign(globalThis, {
+    location, history: {},
+    addEventListener: frame.addEventListener.bind(frame),
+    removeEventListener: frame.removeEventListener.bind(frame)
+  })
+  t.after(() => {
+    delete globalThis.location
+    delete globalThis.history
+    delete globalThis.addEventListener
+    delete globalThis.removeEventListener
+  })
+  const { studio } = await import('../index.js?srcdoc')
+  const view = studio.hashRouterWindow
+  assert.equal(view.history, globalThis.history)
+  assert.equal(view.location.href, '#tasks')
+  assert.equal(new URL('/tasks', view.location.origin).pathname, '/tasks')
+  view.location.assign('#next')
+  assert.equal(location.href, 'about:srcdoc#next')
+  assert.equal(view.location.hash, '#next')
+  let changes = 0
+  const onChange = () => { changes++ }
+  view.addEventListener('popstate', onChange)
+  frame.dispatchEvent(new Event('popstate'))
+  view.removeEventListener('popstate', onChange)
+  frame.dispatchEvent(new Event('popstate'))
+  assert.equal(changes, 1)
 })

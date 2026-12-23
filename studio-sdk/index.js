@@ -14,6 +14,26 @@ function validatePath(path) {
   }
 }
 
+// React Router resolves route pathnames against location.origin before it
+// writes the hash. about:srcdoc has no hierarchical origin. Supply a parsing
+// base only to HashRouter. Keep generated links fragment-only so the browser
+// resolves them against the trusted srcdoc base using the real session history.
+function hashRouterWindow(view) {
+  if (view.location?.href.split('#')[0] !== 'about:srcdoc') return view
+  return {
+    document: view.document,
+    history: view.history,
+    addEventListener: view.addEventListener.bind(view),
+    removeEventListener: view.removeEventListener.bind(view),
+    location: {
+      origin: 'https://studio.invalid',
+      get href() { return view.location.hash || '#' },
+      get hash() { return view.location.hash },
+      assign: view.location.assign.bind(view.location)
+    }
+  }
+}
+
 function connect(view) {
   const listeners = new Set()
   const themes = new Set()
@@ -163,6 +183,7 @@ function connect(view) {
 
   return {
     ready,
+    hashRouterWindow: hashRouterWindow(view),
     async openExternal(url) {
       snapshot()
       if (!externalLinks || linkRequest || typeof url !== 'string' || url.length > 2048) return false
