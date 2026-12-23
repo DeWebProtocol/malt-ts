@@ -11,11 +11,17 @@ globalThis.addEventListener('message', (event) => {
     }
     initialization = initialize(message)
     void initialization
-      .then(() => {
-        globalThis.postMessage({
-          type: 'ready',
-          backend: globalThis.maltVerifierLoadedBackend
-        })
+      .then((module) => {
+        const ready = { type: 'ready', backend: globalThis.maltVerifierLoadedBackend }
+        if (module) {
+          try {
+            globalThis.postMessage({ ...ready, wasmModule: module })
+            return
+          } catch (error) {
+            if (error.name !== 'DataCloneError') throw error
+          }
+        }
+        globalThis.postMessage(ready)
       })
       .catch((err) => {
         postFailure('init-error', errorMessage(err))
@@ -44,6 +50,7 @@ async function initialize({ backend, runtimeURL, wasmURL, wasmModule, wasmBytes 
     postFailure('runtime-error', runtimeFailure)
   })
   await waitForProvider()
+  if (wasmURL && !wasmModule && !wasmBytes) return instantiated.module
 }
 
 async function instantiateVerifierWASM({ wasmURL, wasmModule, wasmBytes }, importObject) {
@@ -65,12 +72,10 @@ async function instantiateVerifierWASM({ wasmURL, wasmModule, wasmBytes }, impor
   }
   const fallbackResponse = response.clone()
   try {
-    const instantiated = await WebAssembly.instantiateStreaming(response, importObject)
-    return { instance: instantiated.instance }
+    return await WebAssembly.instantiateStreaming(response, importObject)
   } catch {
     const bytes = await fallbackResponse.arrayBuffer()
-    const instantiated = await WebAssembly.instantiate(bytes, importObject)
-    return { instance: instantiated.instance }
+    return WebAssembly.instantiate(bytes, importObject)
   }
 }
 

@@ -190,6 +190,13 @@ cannot decrypt them. A local vault's optional `encrypt` and `decrypt` methods
 use a separate local envelope with an installation-specific key. Clearing
 browser storage can permanently remove access to those envelopes.
 
+## Studio applications
+
+The independent [Studio SDK](studio-sdk/README.md) is bundled into Studio
+applications as `@dewebprotocol/studio-sdk`. It talks to the embedding host
+over a MessagePort. The host owns verified reads, the verification pool and
+the session lifecycle. The Studio package has no dependency on the WASM bundle.
+
 ## Browser API
 
 ```ts
@@ -220,6 +227,25 @@ const writer = await createBrowserMaltWriter({
 All Gateway results remain untrusted until verified against a root and query
 selected by the caller. Writer results are candidates; this package does not
 publish or promote trusted roots.
+
+### Shared verification pool
+
+One SDK module shares a FIFO queue across verifier providers. The pool uses
+half of the reported logical processors (rounded down), with a minimum of one
+Worker, a maximum of four and a fallback of two. Loading a provider warms one
+Worker. Concurrent requests can start additional Workers, sharing the compiled
+WASM module within that provider when the browser supports cloning it. Each
+Worker has its own runtime and processes one call at a time. Named channels
+keep separate Workers under the same limit. Idle Workers can be replaced for
+another channel. After 30 seconds of inactivity the pool retains at most one
+warm Worker.
+
+Up to 64 calls may wait. Excess calls reject with a queue-full error. The
+high-level verification helper reports failures as invalid results. Aborting
+a queued call removes it. Aborting a running call stops waiting for the result
+but keeps the slot occupied until the synchronous operation finishes or the
+Worker fails. The pool distributes independent authentication and coordinate
+calls. A single authentication request stays intact for Core to verify.
 
 ## Vite assets
 

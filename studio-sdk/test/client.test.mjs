@@ -1,0 +1,116 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+
+test('binds one parent port, scopes commits to snapshots and reports queue decisions', async t => {
+  const frame = new EventTarget()
+  const parent = {}
+  Object.assign(globalThis, {
+    parent,
+    addEventListener: frame.addEventListener.bind(frame),
+    removeEventListener: frame.removeEventListener.bind(frame)
+  })
+  t.after(() => {
+    delete globalThis.parent
+    delete globalThis.addEventListener
+    delete globalThis.removeEventListener
+  })
+
+  const { studio } = await import('../index.js')
+  await assert.rejects(studio.data.list(), /ready/)
+  const messages = []
+  const port = { postMessage: message => messages.push(structuredClone(message)) }
+  const connect = (source, data, channel) => frame.dispatchEvent(
+    Object.assign(new Event('message'), { source, data, ports: [channel] }))
+  const other = {}
+  connect({}, 'studio-app', other)
+  connect(parent, 'unknown', other)
+  connect(parent, 'studio-app', port)
+  connect(parent, 'studio-app', other)
+  assert.equal(other.onmessage, undefined)
+  const send = data => port.onmessage({ data })
+  const state = { type: 'sync', name: 'Test', root: 'first', writable: true, busy: false, status: '' }
+  const received = []
+  const stop = studio.subscribe(value => received.push(value))
+  send({ ...state, records: { 'lists.json': [], 'tasks/1.json': { title: 'one' } } })
+  assert.equal((await studio.ready).root, 'first')
+  assert.equal(received.length, 1)
+  assert.deepEqual(await studio.data.list('tasks/'), { root: 'first', items: [{ path: 'tasks/1.json', value: { title: 'one' } }] })
+  studio.data.getCached('tasks/1.json').title = 'changed'
+  assert.equal((await studio.data.get('tasks/1.json')).title, 'one')
+  assert.equal(await studio.data.get('missing.json'), undefined)
+  assert.deepEqual(await studio.data.getMany(['lists.json', 'missing.json']), [[], undefined])
+  const events = []
+  const off = studio.theme.subscribe(theme => events.push(theme))
+  send({ ...state, theme: { scheme: 'dark' } })
+  send({ ...state, theme: { scheme: 'dark' } })
+  off()
+  send({ ...state, theme: { scheme: 'light' } })
+  assert.equal(events.length, 2)
+  assert.equal(events.at(-1).scheme, 'dark')
+  assert.equal(studio.theme.current().scheme, 'light')
+  const first = await studio.data.list('', { limit: 1 })
+  assert.equal(first.items[0].path, 'lists.json')
+  const cursor = first.nextCursor
+  assert.equal(typeof cursor, 'string')
+  assert.equal((await studio.data.list('', { cursor })).items[0].path, 'tasks/1.json')
+  await assert.rejects(studio.data.list('tasks/', { cursor }), { code: 'STALE_SNAPSHOT' })
+  await assert.rejects(studio.data.list('tasks'), { code: 'INVALID_CHANGE' })
+  await assert.rejects(studio.data.list('../'), { code: 'INVALID_CHANGE' })
+  await assert.rejects(studio.data.list('', { limit: 513 }), { code: 'LIMIT_EXCEEDED' })
+  const iterator = studio.data.iterate()
+  assert.equal((await iterator.next()).value.path, 'lists.json')
+  studio.setEditing(true)
+  assert.deepEqual(messages.shift(), { type: 'editing', value: true })
+
+  const write = studio.data.put('tasks/2.json', { title: 'two' })
+  const request = messages.shift()
+  assert.deepEqual(request, {
+    type: 'commit', root: 'first', id: request.id, changes: [{ path: 'tasks/2.json', value: { title: 'two' } }]
+  })
+  send({ type: 'result', id: 'not-our-request', ok: true })
+  await assert.rejects(studio.data.remove('lists.json'), /progress/)
+  send({ ...state, busy: true })
+  send({ type: 'result', id: request.id, ok: true })
+  await write
+  assert.equal(received.at(-1).busy, true)
+  assert.equal(await studio.data.get('tasks/2.json'), undefined)
+  send({ ...state, root: 'second' })
+  assert.equal(received.at(-1).root, 'first')
+  send({ ...state, root: 'second', records: { 'tasks/2.json': { title: 'two' } } })
+  assert.equal((await studio.data.get('tasks/2.json')).title, 'two')
+  assert.equal(await studio.data.get('tasks/1.json'), undefined)
+  await assert.rejects(studio.data.list('', { cursor }), { code: 'STALE_SNAPSHOT' })
+  await assert.rejects(iterator.next(), { code: 'STALE_SNAPSHOT' })
+  await assert.rejects(studio.data.commit([{ path: 'lists.json', value: 1 }, { path: 'lists.json', delete: true }]), { code: 'INVALID_CHANGE' })
+
+  await assert.rejects(studio.data.put('../app.json', {}), /relative/)
+  await assert.rejects(studio.data.commit([]), /changes/)
+  const deletion = studio.data.remove('tasks/2.json')
+  const next = messages.shift()
+  assert.equal(next.root, 'second')
+  assert.deepEqual(next.changes, [{ path: 'tasks/2.json', delete: true }])
+  send({ type: 'result', id: next.id, ok: false, error: 'stale edit' })
+  await assert.rejects(deletion, /stale edit/)
+  send({ ...state, root: 'second', writable: false })
+  await assert.rejects(studio.data.remove('tasks/2.json'), /read-only/)
+  assert.equal(messages.length, 0)
+
+  const url = 'https://example.org/help'
+  assert.equal(await studio.openExternal(url), false)
+  send({ ...state, root: 'second', externalLinks: true })
+  const decision = studio.openExternal(url)
+  const link = messages.shift()
+  assert.deepEqual(link, { type: 'openExternal', id: link.id, url })
+  send({ type: 'externalResult', id: 'unrelated', approved: true })
+  assert.equal(await studio.openExternal(url), false)
+  send({ type: 'externalResult', id: link.id, approved: false })
+  assert.equal(await decision, false)
+  const second = studio.openExternal(url)
+  send({ type: 'externalResult', id: messages.shift().id, approved: true })
+  assert.equal(await second, true)
+
+  stop()
+  const count = received.length
+  send({ ...state, root: 'second', status: 'idle' })
+  assert.equal(received.length, count)
+})
