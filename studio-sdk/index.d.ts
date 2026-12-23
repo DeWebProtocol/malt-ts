@@ -1,0 +1,53 @@
+export type JSONValue = null | boolean | number | string | JSONValue[] | { [key: string]: JSONValue }
+
+export interface Snapshot {
+  readonly name: string
+  readonly root: string
+  readonly busy: boolean
+  readonly writable: boolean
+  readonly status: string
+}
+
+export type Change =
+  | { path: string, value: JSONValue, delete?: never }
+  | { path: string, delete: true, value?: never }
+
+export interface Theme {
+  readonly scheme: 'light' | 'dark'
+  readonly density: 'comfortable' | 'compact'
+  readonly motion: 'normal' | 'reduced'
+}
+
+export interface RecordItem { path: string, value: JSONValue }
+export interface Page { root: string, items: RecordItem[], nextCursor?: string }
+export interface PageOptions { limit?: number, cursor?: string }
+
+export interface Studio {
+  /** Resolves on the first verified snapshot from Studio. */
+  readonly ready: Promise<Snapshot>
+  /** Call from a user gesture. True means the host received explicit approval to open an HTTPS link. */
+  openExternal(url: string): Promise<boolean>
+  /** Observe snapshots and status changes. Returns the unsubscribe function. */
+  subscribe(listener: (snapshot: Snapshot) => void): () => void
+  /** Tell Studio about a draft that should postpone automatic refresh. */
+  setEditing(value: boolean): void
+  readonly theme: {
+    current(): Theme
+    subscribe(listener: (theme: Theme) => void): () => void
+  }
+  readonly data: {
+    /** All paths are relative to the application's data directory. */
+    get(path: string): Promise<JSONValue | undefined>
+    getMany(paths: readonly string[]): Promise<(JSONValue | undefined)[]>
+    getCached(path: string): JSONValue | undefined
+    /** Use '' or a relative directory ending with '/'. Pages contain 1–512 records, default 50. */
+    list(prefix?: string, options?: PageOptions): Promise<Page>
+    iterate(prefix?: string): AsyncIterable<RecordItem>
+    /** Write promises resolve on queue acceptance. Observe subscribe for new roots. */
+    put(path: string, value: JSONValue): Promise<void>
+    remove(path: string): Promise<void>
+    commit(changes: readonly Change[]): Promise<void>
+  }
+}
+
+export const studio: Studio

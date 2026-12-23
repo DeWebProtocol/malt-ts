@@ -1,3 +1,6 @@
+import { VerificationPool } from './verification-pool.mjs'
+
+const verificationPool = new VerificationPool()
 export const authenticationPathVerifierProfile = "malt.authentication/5"
 export const defaultVerifierRuntimeURL = '/verifier/wasm_exec.js'
 export const defaultVerifierWASMURL = '/verifier/malt-verifier.wasm'
@@ -53,6 +56,9 @@ export async function loadBrowserVerifier({
       beforeWorkerStart: hook,
       channel: selectedChannel
     })
+    provider.onTerminate = () => {
+      if (providerEntries.get(key)?.provider === provider) providerEntries.delete(key)
+    }
     const initializing = initializeBrowserVerifier(provider)
     const entry = {
       provider,
@@ -150,14 +156,12 @@ class BrowserVerifierProvider {
     this.wasmURL = wasmURL
     this.beforeWorkerStart = beforeWorkerStart
     this.channel = channel
-    // Core's portable verifier registers both typed KZG and IPA schemes.
-    // Keep them in one Worker so KZG setup is initialized only once per page.
-    this.workerSlot = verifierWorkerSlot('all', 120_000)
+    this.wasmModule = null
     this.terminated = false
   }
 
   async ready() {
-    await this.waitForWorker(this.workerSlot)
+    await verificationPool.submit(this, slot => this.callWorker(slot))
   }
 
   derive(json, signal) {
@@ -169,29 +173,18 @@ class BrowserVerifierProvider {
   }
 
   verify(kind, json, signal) {
-    return this.callWorker(this.workerSlot, kind, json, signal)
-  }
-
-  async waitForWorker(slot, signal) {
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      const initializing = this.ensureWorker(slot)
-      try {
-        return await waitWithSignal(initializing, signal)
-      } catch (err) {
-        throwIfAborted(signal)
-        if (err instanceof WorkerStartGuardError) throw err.cause
-        if (attempt > 0 || slot.promise === initializing) throw err
-      }
-    }
-    throw new Error(`${slot.backend} local verifier recovery failed`)
+    if (this.terminated) return Promise.reject(new Error('local verifier provider was released'))
+    return verificationPool.submit(this, slot => this.callWorker(slot, kind, json, signal), signal)
   }
 
   async callWorker(slot, kind, json, signal) {
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const initializing = this.ensureWorker(slot)
       try {
-        const worker = await waitWithSignal(initializing, signal)
-        return await worker.call(kind, json, signal)
+        const worker = await initializing
+        throwIfAborted(signal)
+        if (kind === undefined) return
+        return await worker.call(kind, json)
       } catch (err) {
         throwIfAborted(signal)
         if (err instanceof WorkerStartGuardError) throw err.cause
@@ -210,7 +203,7 @@ class BrowserVerifierProvider {
     let startAttempted = false
     const starting = (async () => {
       try {
-        await this.checkBeforeWorkerStart()
+        await this.checkBeforeWorkerStart(slot.timeoutMs)
       } catch (err) {
         throw new WorkerStartGuardError(err)
       }
@@ -223,6 +216,7 @@ class BrowserVerifierProvider {
         channel: this.channel,
         runtimeURL: this.runtimeURL,
         wasmURL: this.wasmURL,
+        wasmModule: this.wasmModule,
         timeoutMs: slot.timeoutMs,
         onFailure: (failed) => {
           if (slot.worker !== failed) return
@@ -234,7 +228,8 @@ class BrowserVerifierProvider {
         }
       })
       slot.worker = worker
-      await worker.ready()
+      const module = await worker.ready()
+      if (module && !this.terminated) this.wasmModule = module
       return worker
     })()
     const initializing = starting
@@ -256,8 +251,19 @@ class BrowserVerifierProvider {
     return initializing
   }
 
-  async checkBeforeWorkerStart() {
-    await this.beforeWorkerStart?.()
+  async checkBeforeWorkerStart(timeoutMs) {
+    if (!this.beforeWorkerStart) return
+    let timer
+    try {
+      await Promise.race([
+        this.beforeWorkerStart(),
+        new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error('local verifier start guard timed out')), timeoutMs)
+        })
+      ])
+    } finally {
+      clearTimeout(timer)
+    }
   }
 
   checkReleaseAfterWorkerFailure() {
@@ -270,27 +276,28 @@ class BrowserVerifierProvider {
       })
   }
 
+  retire(slot) {
+    const worker = slot.worker
+    slot.worker = null
+    slot.promise = null
+    worker?.terminate()
+  }
+
   terminate() {
     if (this.terminated) return
     this.terminated = true
-    this.workerSlot.worker?.terminate()
-  }
-}
-
-function verifierWorkerSlot(backend, timeoutMs) {
-  return {
-    backend,
-    timeoutMs,
-    worker: null,
-    promise: null
+    this.wasmModule = null
+    this.onTerminate?.()
+    verificationPool.release(this)
   }
 }
 
 class VerifierWorkerClient {
-  constructor({ backend, channel, runtimeURL, wasmURL, timeoutMs, onFailure }) {
+  constructor({ backend, channel, runtimeURL, wasmURL, wasmModule, timeoutMs, onFailure }) {
     this.backend = backend
     this.nextID = 1
-    this.pending = new Map()
+    this.pending = null
+    this.timeoutMs = timeoutMs
     this.failure = null
     this.onFailure = onFailure
     this.worker = new Worker(new URL('./malt-verifier.worker.mjs', import.meta.url), {
@@ -314,45 +321,33 @@ class VerifierWorkerClient {
       this.fail(new Error(`${backend} local verifier worker returned an unreadable message`))
     }
     const initialization = { type: 'init', backend, runtimeURL }
-    this.worker.postMessage({ ...initialization, wasmURL })
+    try {
+      this.worker.postMessage({ ...initialization, wasmURL, wasmModule })
+    } catch (err) {
+      clearTimeout(this.readyTimer)
+      this.worker.terminate()
+      throw err
+    }
   }
 
   ready() {
     return this.readyPromise
   }
 
-  async call(kind, json, signal) {
-    await waitWithSignal(this.readyPromise, signal)
+  call(kind, json) {
     if (this.failure) throw this.failure
-    throwIfAborted(signal)
+    if (this.pending) throw new Error('local verifier worker is busy')
     const id = this.nextID++
     return new Promise((resolve, reject) => {
-      const cleanup = () => signal?.removeEventListener('abort', onAbort)
-      const onAbort = () => {
-        this.pending.delete(id)
-        cleanup()
-        reject(abortError())
-      }
-      this.pending.set(id, {
-        resolve: (value) => {
-          cleanup()
-          resolve(value)
-        },
-        reject: (err) => {
-          cleanup()
-          reject(err)
-        }
-      })
-      signal?.addEventListener('abort', onAbort, { once: true })
-      if (signal?.aborted) {
-        onAbort()
-        return
-      }
+      const timer = setTimeout(() => {
+        this.fail(new Error('local verifier operation timed out'))
+      }, this.timeoutMs)
+      this.pending = { id, timer, resolve, reject }
       try {
         this.worker.postMessage({ type: 'verify', id, kind, json })
       } catch (err) {
-        this.pending.delete(id)
-        cleanup()
+        this.pending = null
+        clearTimeout(timer)
         reject(err)
       }
     })
@@ -368,7 +363,7 @@ class VerifierWorkerClient {
         return
       }
       clearTimeout(this.readyTimer)
-      this.resolveReady()
+      this.resolveReady(message.wasmModule)
       return
     }
     if (message.type === 'init-error' || message.type === 'runtime-error') {
@@ -376,9 +371,10 @@ class VerifierWorkerClient {
       return
     }
     if (message.type !== 'result') return
-    const pending = this.pending.get(message.id)
-    if (!pending) return
-    this.pending.delete(message.id)
+    const pending = this.pending
+    if (!pending || pending.id !== message.id) return
+    clearTimeout(pending.timer)
+    this.pending = null
     if (message.error) {
       pending.reject(new Error(message.error))
     } else {
@@ -393,10 +389,11 @@ class VerifierWorkerClient {
     this.worker.terminate()
     this.onFailure?.(this, this.failure)
     this.rejectReady(this.failure)
-    for (const pending of this.pending.values()) {
-      pending.reject(this.failure)
+    if (this.pending) {
+      clearTimeout(this.pending.timer)
+      this.pending.reject(this.failure)
+      this.pending = null
     }
-    this.pending.clear()
   }
 
   terminate() {

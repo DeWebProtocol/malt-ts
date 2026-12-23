@@ -65,7 +65,7 @@
     }
   },
   "scripts": {
-    "test": "vitest run",
+    "test": "node --test studio-sdk/test/client.test.mjs && vitest run",
     "typecheck": "tsc --noEmit",
     "check:assets": "./scripts/check-wasm.sh",
     "build:wasm": "./scripts/build-wasm.sh assets",

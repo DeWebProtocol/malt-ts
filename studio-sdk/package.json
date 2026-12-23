@@ -1,0 +1,17 @@
+{
+  "name": "@dewebprotocol/studio-sdk",
+  "version": "0.0.3",
+  "description": "Access verified JSON records in one Studio app Bucket",
+  "type": "module",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./index.js"
+    }
+  },
+  "files": ["index.js", "index.d.ts"],
+  "scripts": {
+    "test": "node --test"
+  }
+}
