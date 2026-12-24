@@ -175,6 +175,22 @@ describe('browser MALT writer initialization phases', () => {
       }
     })
     await expect(loading).resolves.toBe('root')
+    const view = new Uint8Array(1024).subarray(16, 19)
+    view.set(bytes)
+    const preparing = runtime.prepareAuthentication('kzg', view)
+    await vi.waitFor(() => expect(worker.postMessage).toHaveBeenCalledTimes(3))
+    const [compact, moved] = worker.postMessage.mock.calls.at(-1)
+    expect(compact.args[0]).toEqual(bytes)
+    expect(compact.args[0].buffer.byteLength).toBe(3)
+    expect(moved).toEqual([compact.args[0].buffer])
+    expect(view.buffer.byteLength).toBe(1024)
+    listeners.get('message')({
+      data: { type: 'response', backend: 'kzg', profile: '', id: compact.id, result: 'ok' }
+    })
+    await preparing
+    await expect(runtime.importAuthentication('kzg', new Uint8Array((96 << 20) + 1)))
+      .rejects.toThrow('runtime input size')
+    expect(worker.postMessage).toHaveBeenCalledTimes(3)
     runtime.terminate()
   })
 
@@ -717,6 +733,49 @@ it('routes retained authentication operations without sending a complete base ag
   writer.terminate()
 })
 
+
+it('drains all in-flight calls before switching, including failures and cold starts', async () => {
+  const harness = loaderHarness(), writer = await harness.writer
+  const pending = deferred(), failed = deferred()
+  const factory = harness.controller.createMaltWriterWorker.getMockImplementation()
+  harness.controller.createMaltWriterWorker.mockImplementationOnce(async target => {
+    const runtime = await factory(target)
+    runtime.prepareAuthentication.mockReturnValueOnce(pending.promise)
+    runtime.validateAuthenticationBatch.mockReturnValueOnce(failed.promise)
+    return runtime
+  })
+  const bytes = new Uint8Array()
+  const first = writer.prepareAuthentication('kzg', bytes)
+  const second = expect(writer.validateAuthenticationBatch('kzg', bytes)).rejects.toThrow('invalid batch')
+  const switching = writer.whenReady('ipa')
+  const back = writer.updateAuthentication('kzg', bytes, bytes)
+  await vi.waitFor(() => expect(harness.runtimes[0]?.validateAuthenticationBatch).toHaveBeenCalled())
+  failed.reject(new Error('invalid batch'))
+  await second
+  expect(harness.runtimes[0].terminate).not.toHaveBeenCalled()
+  pending.resolve('first')
+  await expect(first).resolves.toBe('first')
+  await switching
+  await back
+  expect(harness.attempts.map(a => a.backend)).toEqual(['kzg', 'ipa', 'kzg'])
+  writer.terminate()
+})
+
+it('cancels a queued switch without restarting that backend later', async () => {
+  const harness = loaderHarness(), writer = await harness.writer
+  await writer.whenReady('kzg')
+  const done = deferred()
+  harness.runtimes[0].validateAuthenticationReceipt.mockReturnValueOnce(done.promise)
+  const bytes = new Uint8Array()
+  const receipt = writer.validateAuthenticationReceipt('kzg', bytes, bytes)
+  const waiting = writer.whenReady('ipa')
+  writer.terminateBackend('ipa')
+  await expect(waiting).rejects.toThrow('cancelled')
+  done.resolve('root')
+  await expect(receipt).resolves.toBe('root')
+  expect(harness.attempts).toHaveLength(1)
+  writer.terminate()
+})
 
 it('pins the authentication backend during pending create and until explicit close', async () => {
   const harness = loaderHarness()

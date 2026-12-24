@@ -96,6 +96,22 @@ async function run() {
   const expected = await create(go)
   await go.closeAuthentication('kzg')
   await interop(go)
+  const switched = await createBrowserMaltWriter({
+    ...options, rustKzgWasmURL: '../direct/malt-writer-kzg-rust.wasm', kzgPrecompute: 'disabled'
+  })
+  try {
+    await switched.whenReady('kzg')
+    const bytes = json(state)
+    const view = new Uint8Array(bytes.length + 4096).subarray(4096)
+    view.set(bytes)
+    const pending = switched.prepareAuthentication('kzg', view)
+    const switching = switched.whenReady('ipa')
+    const [result] = await Promise.all([pending, switching])
+    check(JSON.parse(result).root === expected.root && switched.status('ipa').state === 'ready',
+      'backend switch interrupted a KZG request')
+  } finally {
+    switched.terminate()
+  }
   go.terminate()
   await testBlobs(expected.root)
   for (const [test, mode, outcome] of [

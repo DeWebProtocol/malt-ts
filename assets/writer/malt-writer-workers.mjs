@@ -341,6 +341,18 @@ export class MaltWriterWorker {
     if (this.#state.phase !== "ready") {
       throw this.#state.error ?? new Error(`${backend} writer is not ready`);
     }
+    // Structured clone copies the entire backing buffer, even for a tiny
+    // subarray. Transfer only our own compact copies or an opted-in import.
+    args = args.map(arg => {
+      if (!(arg instanceof Uint8Array)) throw new Error("expected writer byte arguments");
+      if (arg.byteLength > (this.#state.rustKzg ? 0x7fffffff : 96 * 1024 * 1024)) {
+        throw new Error("writer argument exceeds runtime input size");
+      }
+      if (!arg.byteOffset && arg.byteLength === arg.buffer.byteLength) return arg;
+      const copy = new Uint8Array(arg);
+      transfer.push(copy.buffer);
+      return copy;
+    });
     const id = this.#nextRequestID++;
     if (!Number.isSafeInteger(id)) {
       throw new Error("MALT writer request id space is exhausted");
@@ -452,7 +464,7 @@ export async function createMaltWriterWorker({
     wasmExecURL: String(wasmExecURL),
     workerURL,
     ...(kzgPrecompute !== undefined ? {
-      rustKzg: { mode: kzgPrecompute, wasmURL, tableURL: kzgPrecomputeURL },
+      rustKzg: { mode: kzgPrecompute, wasmURL, tableURL: kzgPrecomputeURL, workerURL: String(workerURL) },
       onPrecompute,
     } : {}),
     ...(workerFactory ? { workerFactory } : {}),

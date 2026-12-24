@@ -240,8 +240,9 @@ node scripts/test-rust-kzg.mjs /tmp/malt-rust-writer
 ```
 
 Set `CHROME` to the Chromium executable and `CHROME_PROFILE_ROOT` to a
-writable parent for temporary browser profiles if needed. Serve the output
-at `./rust/` alongside the normal `./writer/` assets from this checkout. The Rust
+writable parent for temporary browser profiles if needed. In a static deployment,
+serve the output under `./writer/rust/` alongside the normal Writer scripts.
+Keep these extra files outside the release asset set during Vite builds. The Rust
 module is executable code. Use a trusted URL and deploy matched assets.
 Writer and verifier directories default to `./writer/` and `./verifier/`
 relative to the document base, including an HTML base element. A supplied
@@ -252,7 +253,7 @@ custom table URLs relative to the Writer asset directory.
 ```ts
 const writer = await createBrowserMaltWriter({
   baseURL: './writer/',
-  rustKzgWasmURL: '../rust/malt-writer-kzg-rust.wasm',
+  rustKzgWasmURL: './rust/malt-writer-kzg-rust.wasm',
   kzgPrecompute: 'background',
   onStatus(status) {
     if (status.kzgPrecompute === 'fallback') console.warn(status.precomputeError)
@@ -268,8 +269,10 @@ await writer.whenReady('kzg')
 | `disabled` | Use Direct without requesting the table. |
 
 The default table filename is `kzg-precomputed.<sha256>.bin`. The Worker
-looks next to the Rust module, or next to the Worker script for a Blob or
-data URL. To host the table independently set `kzgPrecomputeURL`, for
+looks next to the Rust module, or in the configured Writer directory for a
+Blob or data URL. The builder writes the module and table together. A
+redirect of the Worker script does not change the configured directory.
+To host the table independently set `kzgPrecomputeURL`, for
 example `'../tables/kzg.bin'`. Disabled mode skips all table resolution.
 Invalid table URLs follow the same fallback path as a failed request.
 Serve the 7.875 MiB content-addressed file with `Cache-Control: public, max-age=31536000, immutable`.
@@ -398,9 +401,15 @@ await writer.closeAuthentication('kzg')
 ```
 
 Discard, close and Worker termination invalidate the associated handles.
-Pending operations reserve their backend, and retained state prevents backend
-switches until explicitly closed. Fatal runtime loss retires the Worker and
+Consecutive operations on one backend can run concurrently. Backend switches
+are queued in submission order and wait for all earlier calls. A retained session
+rejects switches until explicitly closed. Fatal runtime loss retires the Worker and
 cancels pending operations; a subsequent request creates a new generation.
+
+The router copies only the requested byte range of a subarray. The pinned
+Go runtime accepts up to 96 MiB per JSON argument. Rust Writer inputs must
+fit a wasm32 slice and available memory. Bound local work in the host and
+check the destination service's request policy before uploading a batch.
 
 ### Materialization batches and receipts
 

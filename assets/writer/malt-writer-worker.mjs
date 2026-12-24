@@ -93,8 +93,8 @@ function openRustWriter(module) {
   if (!context) throw new Error("cannot allocate Rust KZG writer");
   const decoder = new TextDecoder("utf-8", { fatal: true });
   return (op, args) => {
-    if (!args.every(arg => arg instanceof Uint8Array && arg.byteLength <= 96 * 1024 * 1024)) {
-      throw new Error("expected bounded writer byte arguments");
+    if (!args.every(arg => arg instanceof Uint8Array && arg.byteLength <= 0x7fffffff)) {
+      throw new Error("expected byte arguments representable by a wasm32 Rust slice");
     }
     for (const [slot, bytes] of args.entries()) {
       const ptr = api.malt_input(context, slot, bytes.byteLength);
@@ -135,14 +135,15 @@ async function downloadTable(url, length) {
   }
 }
 
-async function installTable({ wasmURL, tableURL }, meta) {
+async function installTable({ wasmURL, tableURL, workerURL }, meta) {
   try {
     // Blob/data URLs have no sibling directory. In that case the Worker
     // directory also serves as the base for the default table filename.
+    // Use the configured URL even when the HTTP server redirects the Worker.
     const filename = `kzg-precomputed.${meta.sha256}.bin`;
     const url = tableURL !== undefined
-      ? new URL(tableURL, import.meta.url)
-      : new URL(filename, /^(blob|data):/i.test(wasmURL) ? import.meta.url : wasmURL);
+      ? new URL(tableURL, workerURL)
+      : new URL(filename, /^(blob|data):/i.test(wasmURL) ? workerURL : wasmURL);
     const bytes = await downloadTable(url, meta.length);
     rustCall(17, [bytes]);
     return { kzgPrecompute: "ready" };

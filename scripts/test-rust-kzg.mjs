@@ -22,7 +22,12 @@ const requests = {}
 const barrier = Promise.withResolvers()
 const result = Promise.withResolvers()
 const server = createServer(async (req, res) => {
+  // The public Writer directory remains the URL base after a redirect.
+  if (req.url === '/app/writer/malt-writer-worker.mjs') {
+    return res.writeHead(302, { Location: '/static/v1/malt-writer-worker.mjs' }).end()
+  }
   const url = req.url
+    .replace(/^\/static\/v1\/malt-writer-worker\.mjs$/, '/assets/writer/malt-writer-worker.mjs')
     .replace(/^\/app\/writer\//, '/assets/writer/')
     .replace(/^\/app\//, '/')
   if (url === '/') {

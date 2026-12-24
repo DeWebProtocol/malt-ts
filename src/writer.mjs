@@ -106,6 +106,7 @@ export class BrowserMaltWriterRouter {
   #onStatus
   #active = null
   #loading = null
+  #runs = []
   #authenticationBackend = ''
   #authenticationRetained = false
   #authenticationPending = 0
@@ -375,10 +376,52 @@ export class BrowserMaltWriterRouter {
     }
   }
 
-  async whenReady(backend) { return this.#start(requireBackend(backend)) }
+  // Reserve the Worker before the first await. Consecutive calls for the
+  // same backend may overlap, but a switch waits for the whole group.
+  async #withBackend(backend, operation) {
+    requireBackend(backend)
+    if (this.#terminated) throw new Error('MALT writer router is terminated')
+    if (this.#active) this.#retireFatalActive(this.#active)
+    if (this.#authenticationBackend && this.#authenticationBackend !== backend) {
+      throw new Error(`cannot switch from ${this.#authenticationBackend} while its authentication session is active`)
+    }
+    let run = this.#runs.at(-1)
+    if (run?.backend !== backend) {
+      run = { backend, count: 0 }
+      if (this.#runs.length) run.wait = new Promise(resolve => { run.resume = resolve })
+      this.#runs.push(run)
+    }
+    run.count++
+    try {
+      if (run.wait) await run.wait
+      if (run.cancelled) throw new Error(`${backend} writer request was cancelled`)
+      run.wait = null
+      return await operation()
+    } finally {
+      if (--run.count === 0 && this.#runs[0] === run) {
+        this.#runs.shift()
+        this.#runs[0]?.resume()
+      }
+    }
+  }
 
-  async #call(backend, method, args, current) {
-    const selected = requireBackend(backend)
+  #cancelQueued(backend) {
+    this.#runs = this.#runs.filter(run => {
+      if (!run.wait || (backend && run.backend !== backend)) return true
+      run.cancelled = true
+      run.resume()
+      return false
+    })
+    this.#runs[0]?.resume?.()
+  }
+
+  whenReady(backend) { return this.#withBackend(backend, () => this.#start(backend)) }
+
+  #call(backend, method, args, current) {
+    return this.#withBackend(backend, () => this.#invoke(backend, method, args, current))
+  }
+
+  async #invoke(selected, method, args, current) {
     const runtime = await this.#start(selected)
     if (current && !current(runtime)) throw new Error('authentication Worker session was lost')
     try {
@@ -498,6 +541,7 @@ export class BrowserMaltWriterRouter {
 
   terminateBackend(backend) {
     const selected = requireBackend(backend)
+    this.#cancelQueued(selected)
     if (this.#loading?.backend === selected) {
       this.#loading.abortController.abort(new Error(`${selected} writer initialization was cancelled`))
       this.#loading.runtime?.terminate?.()
@@ -514,6 +558,7 @@ export class BrowserMaltWriterRouter {
   terminate() {
     if (this.#terminated) return
     this.#terminated = true
+    this.#cancelQueued()
     this.#loading?.abortController.abort(new Error('MALT writer router was terminated during initialization'))
     this.#loading?.runtime?.terminate?.()
     if (this.#loading) this.#loading.runtime = null
