@@ -1,19 +1,6 @@
-// malt-ts owns this Worker RPC and the internal Go WASM globals it invokes.
-// MALT Core supplies algorithms and wire contracts through the pinned Go SDK.
+// One backend per Rust Core context. The module owns the table and all handles.
 const SUPPORTED_BACKENDS = new Set(["kzg", "ipa"]);
 const IPA_PROFILES = new Set(["direct", "compact", "fast"]);
-const RPC_FUNCTIONS = Object.freeze({
-  validateAuthenticationBatch: "maltValidateAuthenticationBatch",
-  validateAuthenticationReceipt: "maltValidateAuthenticationReceipt",
-  closeAuthentication: "maltCloseAuthentication",
-  discardAuthentication: "maltDiscardAuthentication",
-  exportAuthentication: "maltExportAuthentication",
-  applyAuthentication: "maltApplyAuthentication",
-  importAuthentication: "maltImportAuthentication",
-  createAuthentication: "maltCreateAuthentication",
-  prepareAuthentication: "maltPrepareAuthentication",
-  updateAuthentication: "maltUpdateAuthentication",
-});
 const STATEFUL_RPC_METHODS = new Set([
   "createAuthentication",
   "importAuthentication",
@@ -68,8 +55,6 @@ function requireMessageTarget(message) {
   }
 }
 
-// The Rust module owns the descriptor, digest check, table and all handles.
-// Only the KZG writer can opt in. No Go runtime or second instance is needed.
 const RUST_CALLS = new Map([
   ["prepareAuthentication", [1, 1]],
   ["updateAuthentication", [2, 2]],
@@ -83,32 +68,6 @@ const RUST_CALLS = new Map([
   ["validateAuthenticationReceipt", [10, 2]],
 ]);
 let rustCall;
-
-function openRustWriter(module) {
-  const api = new WebAssembly.Instance(module).exports;
-  if (api.malt_abi?.() !== 1 || typeof api.malt_new_kzg !== "function") {
-    throw new Error("incompatible Rust KZG writer");
-  }
-  const context = api.malt_new_kzg();
-  if (!context) throw new Error("cannot allocate Rust KZG writer");
-  const decoder = new TextDecoder("utf-8", { fatal: true });
-  return (op, args) => {
-    if (!args.every(arg => arg instanceof Uint8Array && arg.byteLength <= 0x7fffffff)) {
-      throw new Error("expected byte arguments representable by a wasm32 Rust slice");
-    }
-    for (const [slot, bytes] of args.entries()) {
-      const ptr = api.malt_input(context, slot, bytes.byteLength);
-      if (!ptr) throw new Error("cannot allocate Rust writer input");
-      new Uint8Array(api.memory.buffer, ptr, bytes.byteLength).set(bytes);
-    }
-    const status = api.malt_call(context, op);
-    const result = decoder.decode(new Uint8Array(
-      api.memory.buffer, api.malt_output(context), api.malt_size(context),
-    ));
-    if (status !== 0) throw new Error(result);
-    return result;
-  };
-}
 
 async function downloadTable(url, length) {
   const abort = new AbortController();
@@ -153,12 +112,11 @@ async function installTable({ wasmURL, tableURL, workerURL }, meta) {
   }
 }
 
-async function initializeRust(module, options) {
+async function initializeKzg(options) {
   const { mode } = options;
   if (loadedBackend !== "kzg" || !["background", "eager", "disabled"].includes(mode)) {
     throw new Error("invalid Rust KZG writer options");
   }
-  rustCall = openRustWriter(module);
   const meta = JSON.parse(rustCall(16, []));
   if (meta.format !== "malt.kzg4096.shifted-12" || meta.length !== 4096 * 21 * 96 ||
       !/^[0-9a-f]{64}$/.test(meta.sha256) || meta.installed !== false) {
@@ -187,11 +145,8 @@ async function initialize(message) {
       throw new Error(`Worker initialize message is missing ${field}`);
     }
   }
-  const { backend, profile, module, wasmExecURL } = message;
+  const { backend, profile, module, hostURL } = message;
   requireTarget(backend, profile);
-  if (typeof wasmExecURL !== "string" || wasmExecURL.length === 0) {
-    throw new Error("wasmExecURL must be a non-empty string");
-  }
   try {
     WebAssembly.Module.exports(module);
   } catch {
@@ -200,54 +155,9 @@ async function initialize(message) {
 
   loadedBackend = backend;
   loadedProfile = profile;
-  if (message.rustKzg) return initializeRust(module, message.rustKzg);
-  await import(wasmExecURL);
-  if (typeof globalThis.Go !== "function") {
-    throw new Error(`${wasmExecURL} did not install the Go WASM runtime`);
-  }
-
-  const go = new globalThis.Go();
-  go.argv = ["malt-writer.wasm", `--backend=${backend}`];
-  const instance = await WebAssembly.instantiate(module, go.importObject);
-  let runtimeFailure;
-  void go.run(instance).catch((error) => {
-    runtimeFailure = error;
-    ready = false;
-    postFailure(backend, new Error(`Go WASM runtime failed: ${errorMessage(error)}`));
-  });
-
-  const deadline = Date.now() + 120_000;
-  while (Date.now() < deadline) {
-    if (runtimeFailure) {
-      throw runtimeFailure;
-    }
-    if (globalThis.maltWriterReady) {
-      break;
-    }
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-  if (!globalThis.maltWriterReady) {
-    throw new Error("timed out waiting for the MALT writer runtime");
-  }
-  if (globalThis.maltWriterInitError) {
-    throw new Error(`MALT writer initialization failed: ${globalThis.maltWriterInitError}`);
-  }
-  if (globalThis.maltWriterLoadedBackend !== backend) {
-    throw new Error(
-      `MALT writer loaded backend ${JSON.stringify(globalThis.maltWriterLoadedBackend)}, expected ${JSON.stringify(backend)}`,
-    );
-  }
-  if (globalThis.maltWriterLoadedProfile !== profile) {
-    throw new Error(
-      `MALT writer loaded profile ${JSON.stringify(globalThis.maltWriterLoadedProfile)}, expected ${JSON.stringify(profile)}`,
-    );
-  }
-  for (const functionName of Object.values(RPC_FUNCTIONS)) {
-    if (typeof globalThis[functionName] !== "function") {
-      throw new Error(`MALT writer did not register ${functionName}`);
-    }
-  }
-
+  const { openHost } = await import(hostURL);
+  rustCall = openHost(new WebAssembly.Instance(module).exports, backend, profile);
+  if (backend === "kzg") return initializeKzg(message.kzg ?? { mode: "disabled" });
   ready = true;
   self.postMessage({ type: "ready", backend, profile });
 }
@@ -261,28 +171,17 @@ async function handleRequest(message) {
   if (!Number.isSafeInteger(id) || id < 1) {
     throw new Error("request id must be a positive safe integer");
   }
-  const functionName = RPC_FUNCTIONS[method];
-  if (!functionName) {
-    throw new Error(`unsupported writer method ${JSON.stringify(method)}`);
-  }
-  if (!Array.isArray(args)) {
-    throw new Error("request args must be an array");
-  }
-  if (rustCall) {
-    const call = RUST_CALLS.get(method);
-    if (!call || call[1] !== args.length) throw new Error("invalid Rust writer request");
-    try {
-      return rustCall(call[0], args);
-    } catch (error) {
-      if (error instanceof WebAssembly.RuntimeError) {
-        ready = false;
-        postFailure(loadedBackend, error);
-      }
-      throw error;
+  const call = RUST_CALLS.get(method);
+  if (!call || !Array.isArray(args) || call[1] !== args.length) throw new Error("invalid Rust writer request");
+  try {
+    return rustCall(call[0], args);
+  } catch (error) {
+    if (error instanceof WebAssembly.RuntimeError) {
+      ready = false;
+      postFailure(loadedBackend, error);
     }
+    throw error;
   }
-  if (typeof globalThis[functionName] !== "function") throw new Error(`loaded Core release does not support ${method}`);
-  return globalThis[functionName](...args);
 }
 
 function postResponse(message, task) {

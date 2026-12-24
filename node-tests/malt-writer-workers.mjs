@@ -87,7 +87,6 @@ function newHarness({ backend = "ipa", profile = "compact", throwOnInitialize = 
     backend,
     profile: backend === "ipa" ? profile : "",
     module: EMPTY_WASM_MODULE,
-    wasmExecURL: "https://example.test/wasm_exec.js",
     workerURL: new URL("https://example.test/malt-writer-worker.mjs"),
     workerFactory: (target) => {
       worker = new FakeWorker(target.backend, target.profile, throwOnInitialize);
@@ -113,10 +112,10 @@ test("one controller starts exactly one immutable backend/profile Worker", async
     { ...worker.initialization, module: undefined },
     {
       type: "initialize",
+      hostURL: "https://example.test/malt-host.mjs",
       backend: "ipa",
       profile: "compact",
       module: undefined,
-      wasmExecURL: "https://example.test/wasm_exec.js",
     },
   );
   worker.ready();
@@ -299,7 +298,6 @@ test("response messages require an explicit exact backend/profile target", async
 test("invalid backend/profile combinations fail before a Worker starts", () => {
   const options = {
     module: EMPTY_WASM_MODULE,
-    wasmExecURL: "https://example.test/wasm_exec.js",
     workerURL: new URL("https://example.test/malt-writer-worker.mjs"),
   };
   assert.throws(() => new MaltWriterWorker({ ...options, backend: "ipa" }), /unsupported IPA/);
@@ -317,8 +315,7 @@ test("abort signal cancels an in-flight WASM fetch before a Worker starts", asyn
   const creating = createMaltWriterWorker({
     backend: "ipa",
     profile: "fast",
-    wasmURL: "https://example.test/malt-writer-ipa-fast.wasm",
-    wasmExecURL: "https://example.test/wasm_exec.js",
+    wasmURL: "https://example.test/malt-writer.wasm",
     signal: controller.signal,
     fetch: (_url, options) => {
       receivedSignal = options.signal;
@@ -346,7 +343,6 @@ test("an already-aborted signal rejects a compiled module before Worker creation
     createMaltWriterWorker({
       backend: "kzg",
       module: EMPTY_WASM_MODULE,
-      wasmExecURL: "https://example.test/wasm_exec.js",
       signal: controller.signal,
       workerFactory: () => {
         workerStarts += 1;
@@ -376,8 +372,7 @@ for (const compileMode of ["compileStreaming", "compile"]) {
     const creating = createMaltWriterWorker({
       backend: "ipa",
       profile: "direct",
-      wasmURL: "https://example.test/malt-writer-ipa-direct.wasm",
-      wasmExecURL: "https://example.test/wasm_exec.js",
+      wasmURL: "https://example.test/malt-writer.wasm",
       signal: controller.signal,
       fetch: async () => response,
       compileStreaming: compileMode === "compileStreaming" ? compile : null,
@@ -410,3 +405,17 @@ for (const compileMode of ["compileStreaming", "compile"]) {
     assert.equal(workerStarts, 0);
   });
 }
+
+test("a host-provided base ABI Worker can run without KZG table support", async () => {
+  let worker;
+  const writer = await createMaltWriterWorker({
+    backend: "kzg",
+    module: EMPTY_WASM_MODULE,
+    kzgPrecompute: "background",
+    workerFactory: () => (worker = new FakeWorker("kzg", "")),
+  });
+  worker.ready();
+  await writer.ready;
+  assert.equal(writer.status().kzgPrecompute, "fallback");
+  writer.terminate();
+});

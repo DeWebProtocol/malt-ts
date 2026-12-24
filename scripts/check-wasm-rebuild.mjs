@@ -22,15 +22,6 @@ function readAssets(directory) {
   return files
 }
 
-function portableProvenance(contents) {
-  const provenance = JSON.parse(contents.toString('utf8'))
-  const toolchain = /^go version (go[0-9]+\.[0-9]+\.[0-9]+) ([a-z0-9]+)\/([a-z0-9]+)$/.exec(provenance.go_toolchain || '')
-  assert(toolchain && toolchain[1] === provenance.go_version, 'invalid provenance toolchain')
-  // The compiler version and target must match; the machine running the
-  // compiler may differ. Keep the actual build host in each published record.
-  return { ...provenance, go_toolchain: toolchain[1] }
-}
-
 export function validateWasmRebuild(publishedRoot, rebuiltRoot) {
   for (const kind of ['verifier', 'writer']) {
     const published = readAssets(path.join(publishedRoot, kind))
@@ -38,11 +29,7 @@ export function validateWasmRebuild(publishedRoot, rebuiltRoot) {
     assert.deepEqual([...published.keys()].sort(), [...rebuilt.keys()].sort(), `different ${kind} asset sets`)
     for (const [name, bytes] of published) {
       if (name === 'SHA256SUMS') continue // Both complete manifests were checked above.
-      if (name === 'PROVENANCE.json') {
-        assert.deepEqual(portableProvenance(bytes), portableProvenance(rebuilt.get(name)), `${kind} provenance differs`)
-      } else {
-        assert(bytes.equals(rebuilt.get(name)), `${kind}/${name} differs`)
-      }
+      assert(bytes.equals(rebuilt.get(name)), `${kind}/${name} differs`)
     }
   }
 }

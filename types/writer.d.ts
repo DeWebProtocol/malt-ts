@@ -27,9 +27,9 @@ export interface BrowserMaltWriterOptions {
   browserOrigin?: string
   navigator?: Pick<Navigator, 'hardwareConcurrency'> & { deviceMemory?: number }
   ipaPreference?: IPAWriterPreference
-  /** Explicit Rust KZG module, resolved relative to the writer asset directory. */
-  rustKzgWasmURL?: string | URL
-  /** Requires rustKzgWasmURL. Defaults to background for Rust KZG. */
+  /** Optional Rust Writer module, resolved relative to the writer asset directory. */
+  wasmURL?: string | URL
+  /** Defaults to background for KZG. */
   kzgPrecompute?: KzgPrecomputeMode
   /** Optional table URL relative to the Writer directory. The WASM digest still applies. */
   kzgPrecomputeURL?: string | URL
@@ -46,8 +46,7 @@ export declare function selectIPAWriterProfile(options?: {
 }): IPAWriterProfile
 export declare function browserWriterAssetURLs(baseURL?: string | URL, browserOrigin?: string): Readonly<{
   controller: string
-  wasm: Readonly<{ kzg: string; ipa: Readonly<Record<IPAWriterProfile, string>> }>
-  wasmExec: string
+  wasm: string
   worker: string
 }>
 

@@ -19,9 +19,11 @@ wasm:
 check-wasm:
 	./scripts/check-wasm.sh "$(WASM_OUT)"
 
-test-wasm: wasm check-wasm
-	./scripts/run-verifier-conformance.sh "$(WASM_OUT)/verifier"
-	./scripts/run-writer-conformance.sh "$(WASM_OUT)/writer"
+test-wasm:
+	@set -eu; corpus=$$(mktemp); trap 'rm -f "$$corpus"' EXIT; \
+	  MALT_TEST_CORPUS="$$corpus" ./scripts/build-wasm.sh "$(WASM_OUT)"; \
+	  ./scripts/check-wasm.sh "$(WASM_OUT)"; \
+	  ./scripts/test-wasm.sh "$(WASM_OUT)" "$$corpus"
 
 wasm-release:
 	./scripts/build-wasm-release.sh

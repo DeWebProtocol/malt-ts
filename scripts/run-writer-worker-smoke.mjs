@@ -3,11 +3,11 @@ import { readFile } from "node:fs/promises";
 import { Worker as NodeWorker } from "node:worker_threads";
 import { pathToFileURL } from "node:url";
 
-const [wasmPath, wasmExecPath, controllerPath, workerPath, backend, profile = ""] =
+const [wasmPath, controllerPath, workerPath, backend, profile = ""] =
   process.argv.slice(2);
-if (!wasmPath || !wasmExecPath || !controllerPath || !workerPath || !backend) {
+if (!wasmPath || !controllerPath || !workerPath || !backend) {
   console.error(
-    "usage: node run-writer-worker-smoke.mjs <writer.wasm> <wasm_exec.js> <controller.mjs> <worker.mjs> <kzg|ipa> [direct|compact|fast]",
+    "usage: node run-writer-worker-smoke.mjs <writer.wasm> <controller.mjs> <worker.mjs> <kzg|ipa> [direct|compact|fast]",
   );
   process.exit(2);
 }
@@ -45,7 +45,6 @@ const writer = await createMaltWriterWorker({
   backend,
   profile,
   module,
-  wasmExecURL: pathToFileURL(wasmExecPath),
   workerURL: pathToFileURL(workerPath),
   workerFactory: ({ workerURL }) => new NodeWorkerAdapter(workerURL),
 });

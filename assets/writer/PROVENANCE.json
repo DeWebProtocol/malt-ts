@@ -1,92 +1,21 @@
 {
   "schema": "malt.ts-writer.provenance/v1",
-  "source_repository": "https://github.com/DeWebProtocol/malt-ts.git",
-  "build_inputs_sha256": "391bbd5dd89ecddbff0611263fff3808f2dc2e120e8f230b7a6486aaef998a70",
+  "package_version": "0.0.9-rc.7",
+  "build_inputs_sha256": "160ab5c65ca77663fefcde00ffff6c9c4e3315cbfd2d001ef400f88661be6acb",
   "core": {
-    "module_path": "github.com/dewebprotocol/malt-core",
-    "module_version": "v0.0.13",
-    "source_repository": "https://github.com/DeWebProtocol/malt-core.git",
-    "source_commit": "913a2022849ba492cae89520f0349737875a3a6d",
-    "module_sum": "h1:ng3IRz8wx9WfxsD/SbFRkF9///EP966X2ut9bd9s3R0=",
-    "go_mod_sum": "h1:ZazlMUqApVu/901aRpyTrdm1Zg+gTwlkLhIxtPgbOkE="
+    "schema": "malt.ts-core-lock/v3",
+    "source_repository": "https://github.com/DeWebProtocol/malt-core-rust.git",
+    "version": "v0.0.1",
+    "source_commit": "d3c916e34e0caab2c77ed3e26d6de0f38a1b65aee617c4d0de6722ff54be14cc",
+    "rust_version": "1.92.0",
+    "cargo_lock_sha256": "f2127a805a434a1e92b8db8abdfd3ea48c9593cd2757afafe8a67e8370860b81",
+    "corpus_sha256": "05625e6ab153743634197e9a0a36790ee30fbffd832f3f00bd693ba3e1a03b87",
+    "wasm_sha256": "ceebd62cd4a1ba73b38612d4684d6a836145de1c4a63d18761e8cbb78ce182a4",
+    "table_sha256": "a93344c55950bbf8174dcb13b8e064d553f8e290d3f769b74681c7225b5e9a13"
   },
-  "target": "js/wasm",
-  "exports": [
-    "maltApplyAuthentication",
-    "maltCloseAuthentication",
-    "maltCreateAuthentication",
-    "maltDiscardAuthentication",
-    "maltExportAuthentication",
-    "maltImportAuthentication",
-    "maltPrepareAuthentication",
-    "maltUpdateAuthentication",
-    "maltValidateAuthenticationBatch",
-    "maltValidateAuthenticationReceipt"
+  "target": "wasm32-unknown-unknown",
+  "features": [
+    "wasm-kzg-precompute"
   ],
-  "parameters": {
-    "id": "malt.ipa-parameters/v1",
-    "sha256": "3799df0a77d1843b13a3a08744165180a12e1cd2dca529bee64ad691ac63adaf"
-  },
-  "go_version": "go1.26.8",
-  "go_toolchain": "go version go1.26.8 linux/amd64",
-  "build_flags": [
-    "-p=6",
-    "-mod=readonly",
-    "-buildvcs=false",
-    "-trimpath"
-  ],
-  "artifacts": {
-    "kzg": {
-      "file": "malt-writer-kzg.wasm",
-      "build_tags": [
-        "writer_kzg"
-      ]
-    },
-    "ipa": {
-      "direct": {
-        "file": "malt-writer-ipa-direct.wasm",
-        "build_tags": [
-          "writer_ipa",
-          "malt_no_default_kzg"
-        ],
-        "linker_profile": "direct",
-        "retained_fixed_base_table_bytes": 0
-      },
-      "compact": {
-        "file": "malt-writer-ipa-compact.wasm",
-        "build_tags": [
-          "writer_ipa",
-          "malt_no_default_kzg"
-        ],
-        "linker_profile": "compact",
-        "retained_fixed_base_table_bytes": 12582912
-      },
-      "fast": {
-        "file": "malt-writer-ipa-fast.wasm",
-        "build_tags": [
-          "writer_ipa",
-          "malt_no_default_kzg"
-        ],
-        "linker_profile": "fast",
-        "retained_fixed_base_table_bytes": 350355456
-      }
-    }
-  },
-  "runtime_invariants": {
-    "one_runtime_per_controller": true,
-    "exact_backend_profile": true
-  },
-  "build_environment": {
-    "GO111MODULE": "on",
-    "GOENV": "off",
-    "GOWORK": "off",
-    "GOFLAGS": "",
-    "GOTOOLCHAIN": "local"
-  },
-  "codegen_environment": {
-    "CGO_ENABLED": "0",
-    "GOEXPERIMENT": "none",
-    "GOWASM": "",
-    "GOFIPS140": "off"
-  }
+  "abi": 1
 }

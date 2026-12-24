@@ -1,0 +1,142 @@
+[
+  {
+    "id": "profile-1.opaque-label",
+    "verification": {
+      "request": {
+        "profile": "malt.authentication/5",
+        "root": "bagbifqabaazacmetmb2gy4kf6jo2mym4iciixqtstkgy7bf3id4xfaj47fwimtgecoapotskrrlsetqvekitlh4eanra",
+        "steps": [],
+        "operation": "binding",
+        "label": "YS9i"
+      },
+      "result": {
+        "profile": "malt.authentication/5",
+        "resolved": "bagbifqabaazacmetmb2gy4kf6jo2mym4iciixqtstkgy7bf3id4xfaj47fwimtgecoapotskrrlsetqvekitlh4eanra",
+        "traversal": {
+          "results": []
+        },
+        "binding": {
+          "present": true,
+          "target": {
+            "/": "bafkqaaa"
+          },
+          "proof": {
+            "format": "malt.binding/1",
+            "nodes": [
+              {
+                "cell": "AQNhL2IBVQAA",
+                "proof": "gg/TMc6jPa//tqNsggO8yjuiAHgNOS0PEOsskkz2zEagbTwwy/slWJvOKYL+Z4TwXII7YTbh9yFA5gfoYxy2zshLryP0au2WtxeA/B8dMZwAAASk"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "valid": true
+  },
+  {
+    "id": "profile-1.invalid-empty-label",
+    "verification": {
+      "request": {
+        "profile": "malt.authentication/5",
+        "root": "bagbifqabaazacmetmb2gy4kf6jo2mym4iciixqtstkgy7bf3id4xfaj47fwimtgecoapotskrrlsetqvekitlh4eanra",
+        "steps": [],
+        "operation": "binding",
+        "label": ""
+      },
+      "result": {
+        "profile": "malt.authentication/5",
+        "resolved": "bagbifqabaazacmetmb2gy4kf6jo2mym4iciixqtstkgy7bf3id4xfaj47fwimtgecoapotskrrlsetqvekitlh4eanra",
+        "traversal": {
+          "results": []
+        },
+        "binding": {
+          "present": true,
+          "target": {
+            "/": "bafkqaaa"
+          },
+          "proof": {
+            "format": "malt.binding/1",
+            "nodes": [
+              {
+                "cell": "AQNhL2IBVQAA",
+                "proof": "gg/TMc6jPa//tqNsggO8yjuiAHgNOS0PEOsskkz2zEagbTwwy/slWJvOKYL+Z4TwXII7YTbh9yFA5gfoYxy2zshLryP0au2WtxeA/B8dMZwAAASk"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "valid": false
+  },
+  {
+    "id": "profile-2.opaque-label",
+    "verification": {
+      "request": {
+        "profile": "malt.authentication/5",
+        "root": "bagbifqabaaraeidesy26xw2qjgflrd2wr2dd4pwkt5axdy67cbcjt5r245l4utlrvy",
+        "steps": [],
+        "operation": "binding",
+        "label": "YS9i"
+      },
+      "result": {
+        "profile": "malt.authentication/5",
+        "resolved": "bagbifqabaaraeidesy26xw2qjgflrd2wr2dd4pwkt5axdy67cbcjt5r245l4utlrvy",
+        "traversal": {
+          "results": []
+        },
+        "binding": {
+          "present": true,
+          "target": {
+            "/": "bafkqaaa"
+          },
+          "proof": {
+            "format": "malt.binding/1",
+            "nodes": [
+              {
+                "cell": "AQNhL2IBVQAA",
+                "proof": "AAAACAxr9UYCYEEmFpZecZY8F/LFkGRoTa3gjx6D4t122ZDwVjoskm1I+rvmSQ3p7IILi4zMFPJwYJG0KuXcDoVKUa9d/tV4UNqikuhs1uguNjQqD0CZtlff5pJynRgWaQ8lHBa++RHpzbD0TPFxgVEOXF33AmxduE3KuSaVqLh6OXoIKpPBTlLvsT+gps+cgtE5xggM2p1Mgh3vLiqxCDZ9VWIlU0BjlLf4FUG05f9bwfqSgHt71En5o73sI/kn3Ea9bCaqxjDT29aw1tKN8CpV6OfCab2SsQkNf++RBcBH6wabAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBc/wff7+/XvWa0WbjQigsUuJBBzaciJvuWBbPkw6fTQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAASzWSXfIcDkvRosqAsDo8wq1E45yRGCNgdZm2GZZlECcuwAHMAIH7Ba3x8NiY821Q4uPZoF/RFznX216oQXcpXW2SnxtZ/xfa/tIudddIdTZZBlnKXUP0Jxzf5a22FACcUq+7gAkqMmjVQEy53Xitt/SzhFYPqqpfwbgEC9hdEoVioAQKlo/nf21s8ykObfwUPZkELzlkbQQq/ugiMmcygEP7hG3HWr+YLFIFJiV09nT5mhUFuvDOYNysG/3CQemg4y28qNSYcQ1IkJgr29ryETzUV8NxSSOphDaqVa7fTwkAAABK"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "valid": true
+  },
+  {
+    "id": "profile-2.invalid-empty-label",
+    "verification": {
+      "request": {
+        "profile": "malt.authentication/5",
+        "root": "bagbifqabaaraeidesy26xw2qjgflrd2wr2dd4pwkt5axdy67cbcjt5r245l4utlrvy",
+        "steps": [],
+        "operation": "binding",
+        "label": ""
+      },
+      "result": {
+        "profile": "malt.authentication/5",
+        "resolved": "bagbifqabaaraeidesy26xw2qjgflrd2wr2dd4pwkt5axdy67cbcjt5r245l4utlrvy",
+        "traversal": {
+          "results": []
+        },
+        "binding": {
+          "present": true,
+          "target": {
+            "/": "bafkqaaa"
+          },
+          "proof": {
+            "format": "malt.binding/1",
+            "nodes": [
+              {
+                "cell": "AQNhL2IBVQAA",
+                "proof": "AAAACAxr9UYCYEEmFpZecZY8F/LFkGRoTa3gjx6D4t122ZDwVjoskm1I+rvmSQ3p7IILi4zMFPJwYJG0KuXcDoVKUa9d/tV4UNqikuhs1uguNjQqD0CZtlff5pJynRgWaQ8lHBa++RHpzbD0TPFxgVEOXF33AmxduE3KuSaVqLh6OXoIKpPBTlLvsT+gps+cgtE5xggM2p1Mgh3vLiqxCDZ9VWIlU0BjlLf4FUG05f9bwfqSgHt71En5o73sI/kn3Ea9bCaqxjDT29aw1tKN8CpV6OfCab2SsQkNf++RBcBH6wabAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBc/wff7+/XvWa0WbjQigsUuJBBzaciJvuWBbPkw6fTQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAASzWSXfIcDkvRosqAsDo8wq1E45yRGCNgdZm2GZZlECcuwAHMAIH7Ba3x8NiY821Q4uPZoF/RFznX216oQXcpXW2SnxtZ/xfa/tIudddIdTZZBlnKXUP0Jxzf5a22FACcUq+7gAkqMmjVQEy53Xitt/SzhFYPqqpfwbgEC9hdEoVioAQKlo/nf21s8ykObfwUPZkELzlkbQQq/ugiMmcygEP7hG3HWr+YLFIFJiV09nT5mhUFuvDOYNysG/3CQemg4y28qNSYcQ1IkJgr29ryETzUV8NxSSOphDaqVa7fTwkAAABK"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "valid": false
+  }
+]

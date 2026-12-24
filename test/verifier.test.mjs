@@ -109,7 +109,6 @@ describe('browser verifier workers', () => {
       const { loadBrowserVerifier } = await import('../src/verifier.mjs')
       await loadBrowserVerifier()
       expect(FakeVerifierWorker.instances[0].messages[0]).toMatchObject({
-        runtimeURL: new URL('./verifier/wasm_exec.js', base.href).href,
         wasmURL: new URL('./verifier/malt-verifier.wasm', base.href).href
       })
     } finally {
@@ -123,7 +122,6 @@ describe('browser verifier workers', () => {
     const { loadBrowserVerifier } = await import('../src/verifier.mjs')
 
     const providerPromise = loadBrowserVerifier({
-      runtimeURL: '/verifier/runtime-workers-a.js',
       wasmURL: '/verifier/verifier-workers-a.wasm'
     })
     let providerReady = false
@@ -155,7 +153,6 @@ describe('browser verifier workers', () => {
     vi.stubGlobal('Worker', FakeVerifierWorker)
     const { loadBrowserVerifier } = await import('../src/verifier.mjs')
     const options = {
-      runtimeURL: '/verifier/runtime-worker-channels.js',
       wasmURL: '/verifier/verifier-worker-channels.wasm'
     }
 
@@ -187,7 +184,6 @@ describe('browser verifier workers', () => {
     const { loadBrowserVerifier, verifyAuthenticationLocally } =
       await import('../src/verifier.mjs')
     const provider = await loadBrowserVerifier({
-      runtimeURL: '/verifier/runtime-workers-b.js',
       wasmURL: '/verifier/verifier-workers-b.wasm'
     })
     const [portableWorker] = FakeVerifierWorker.instances
@@ -221,7 +217,6 @@ describe('browser verifier workers', () => {
       releaseBrowserVerifier
     } = await import('../src/verifier.mjs')
     const options = {
-      runtimeURL: '/verifier/runtime-worker-release.js',
       wasmURL: '/verifier/verifier-worker-release.wasm'
     }
 
@@ -264,7 +259,6 @@ describe('browser verifier workers', () => {
     const startGate = deferred()
     const beforeWorkerStart = vi.fn(async () => startGate.promise)
     const options = {
-      runtimeURL: '/verifier/runtime-worker-pending-release.js',
       wasmURL: '/verifier/verifier-worker-pending-release.wasm',
       beforeWorkerStart
     }
@@ -293,7 +287,6 @@ describe('browser verifier workers', () => {
       releaseBrowserVerifier
     } = await import('../src/verifier.mjs')
     const options = {
-      runtimeURL: '/verifier/runtime-worker-stale-release.js',
       wasmURL: '/verifier/verifier-worker-stale-release.wasm',
       beforeWorkerStart
     }
@@ -361,7 +354,6 @@ describe('browser verifier workers', () => {
     FakeVerifierWorker.failNextInitializations.all = 1
     const { loadBrowserVerifier } = await import('../src/verifier.mjs')
     const options = {
-      runtimeURL: '/verifier/runtime-workers-init-recovery.js',
       wasmURL: '/verifier/verifier-workers-init-recovery.wasm'
     }
 
@@ -385,7 +377,6 @@ describe('browser verifier workers', () => {
     const { loadBrowserVerifier } = await import('../src/verifier.mjs')
 
     const provider = await loadBrowserVerifier({
-      runtimeURL: '/verifier/runtime-worker-construction.js',
       wasmURL: '/verifier/verifier-worker-construction.wasm',
       beforeWorkerStart
     })
@@ -404,7 +395,6 @@ describe('browser verifier workers', () => {
     const { loadBrowserVerifier } = await import('../src/verifier.mjs')
 
     await expect(loadBrowserVerifier({
-      runtimeURL: '/verifier/runtime-release-guard.js',
       wasmURL: '/verifier/verifier-release-guard.wasm',
       beforeWorkerStart
     })).rejects.toBe(releaseChanged)
@@ -418,7 +408,6 @@ describe('browser verifier workers', () => {
     const { loadBrowserVerifier } = await import('../src/verifier.mjs')
     const beforeWorkerStart = vi.fn(async () => {})
     const provider = await loadBrowserVerifier({
-      runtimeURL: '/verifier/runtime-workers-recovery.js',
       wasmURL: '/verifier/verifier-workers-recovery.wasm',
       beforeWorkerStart
     })
@@ -444,7 +433,6 @@ describe('browser verifier workers', () => {
     vi.stubGlobal('Worker', FakeVerifierWorker)
     const { loadBrowserVerifier } = await import('../src/verifier.mjs')
     const provider = await loadBrowserVerifier({
-      runtimeURL: '/verifier/runtime-call-errors.js',
       wasmURL: '/verifier/verifier-call-errors.wasm'
     })
 
@@ -466,7 +454,6 @@ describe('browser verifier workers', () => {
     FakeVerifierWorker.failNextInitializations.all = 2
     const { loadBrowserVerifier } = await import('../src/verifier.mjs')
     const options = {
-      runtimeURL: '/verifier/runtime-portable-retry.js',
       wasmURL: '/verifier/verifier-portable-retry.wasm'
     }
     await expect(loadBrowserVerifier(options))
@@ -494,7 +481,6 @@ describe('browser verifier workers', () => {
       .mockRejectedValue(releaseChanged)
     const { loadBrowserVerifier } = await import('../src/verifier.mjs')
     const provider = await loadBrowserVerifier({
-      runtimeURL: '/verifier/runtime-recovery-release.js',
       wasmURL: '/verifier/verifier-recovery-release.wasm',
       beforeWorkerStart
     })

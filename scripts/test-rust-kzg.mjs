@@ -1,4 +1,4 @@
-// Browser integration with explicit, non-release Rust development assets.
+// Exercise the actual browser Workers and their deployable asset paths.
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises'
@@ -8,16 +8,17 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const directory = process.argv[2]
-if (!directory) throw new Error('expected the output directory from build-rust-kzg.mjs')
-const wasm = 'malt-writer-kzg-rust.wasm'
+if (!directory) throw new Error('expected the writer asset directory')
+const wasm = 'malt-writer.wasm'
 const name = (await readdir(directory)).find(n => /^kzg-precomputed\.[0-9a-f]{64}\.bin$/.test(n))
 const binary = await readFile(join(directory, wasm))
 const table = await readFile(join(directory, name))
 const root = fileURLToPath(new URL('../', import.meta.url))
-const scripts = ['/scripts/rust-kzg-browser.mjs', '/src/writer.mjs', '/assets/writer/malt-writer-worker.mjs',
-  '/assets/writer/malt-writer-workers.mjs', '/assets/writer/wasm_exec.js', '/assets/writer/malt-writer-kzg.wasm',
-  '/assets/writer/malt-writer-ipa-direct.wasm']
+const scripts = ['/scripts/rust-kzg-browser.mjs', '/src/writer.mjs', '/src/verifier.mjs',
+  '/src/verification-pool.mjs', '/src/coordinate.mjs', '/src/malt-verifier.worker.mjs', '/assets/verifier/malt-verifier.wasm', '/assets/writer/malt-writer-worker.mjs',
+  '/assets/writer/malt-writer-workers.mjs', '/assets/writer/malt-host.mjs']
 const files = new Map(await Promise.all(scripts.map(async path => [path, await readFile(join(root, path))])))
+const vectors = JSON.parse(await readFile(join(root, 'test/fixtures/browser-vectors.json')))
 const requests = {}
 const barrier = Promise.withResolvers()
 const result = Promise.withResolvers()
@@ -28,6 +29,7 @@ const server = createServer(async (req, res) => {
   }
   const url = req.url
     .replace(/^\/static\/v1\/malt-writer-worker\.mjs$/, '/assets/writer/malt-writer-worker.mjs')
+    .replace(/^\/app\/verifier\//, '/assets/verifier/')
     .replace(/^\/app\/writer\//, '/assets/writer/')
     .replace(/^\/app\//, '/')
   if (url === '/') {
@@ -38,6 +40,7 @@ const server = createServer(async (req, res) => {
     barrier.resolve()
     return res.end()
   }
+  if (url === '/vectors') return res.end(JSON.stringify(vectors))
   if (url === '/counts') return res.end(JSON.stringify(requests))
   if (url.startsWith('/result?')) {
     const outcome = new URLSearchParams(url.slice(8)).get('message')
@@ -50,7 +53,7 @@ const server = createServer(async (req, res) => {
     return res.end(files.get(url))
   }
   const [, test, file] = url.split('/')
-  if (file === wasm) {
+  if (file === wasm || url === '/assets/writer/' + wasm) {
     res.setHeader('Content-Type', 'application/wasm')
     return res.end(binary)
   }

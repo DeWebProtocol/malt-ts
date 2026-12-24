@@ -1,25 +1,19 @@
+import { maltCoreRelease } from '../src/release.mjs'
 import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, readdirSync, renameSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 export const wasmAssetSetFiles = Object.freeze({
-  verifier: Object.freeze([
-    'PROVENANCE.json',
-    'SHA256SUMS',
-    'malt-verifier.wasm',
-    'wasm_exec.js'
-  ]),
+  verifier: Object.freeze(['PROVENANCE.json', 'SHA256SUMS', 'malt-verifier.wasm']),
   writer: Object.freeze([
     'PROVENANCE.json',
     'SHA256SUMS',
-    'malt-writer-ipa-compact.wasm',
-    'malt-writer-ipa-direct.wasm',
-    'malt-writer-ipa-fast.wasm',
-    'malt-writer-kzg.wasm',
+    `kzg-precomputed.${maltCoreRelease.tableSha256}.bin`,
+    'malt-host.mjs',
     'malt-writer-worker.mjs',
     'malt-writer-workers.mjs',
-    'wasm_exec.js'
+    'malt-writer.wasm'
   ])
 })
 

@@ -18,6 +18,7 @@
     "vite/",
     "LICENSE",
     "LICENSE-APACHE",
+    "LICENSE-goipa",
     "README.md",
     "malt-core.lock.json"
   ],

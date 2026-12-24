@@ -1,24 +1,26 @@
 # WASM release assets
 
-Malt-ts is the sole publisher of the supported MALT browser WASM ABI, Worker
-runtime, and TypeScript API. Core publishes Go source, protocol rules, and a
-portable conformance corpus. A Core release need not contain browser binaries.
+The SDK builds `malt-host` from the exact Rust Core source release and
+distributes the compiled module with its JavaScript Workers. The verifier
+and writer have independent asset directories. Both use ABI 1 and the
+same module bytes. Only the KZG Writer requests the acceleration table.
 
 ## Source binding
 
-`malt-core.lock.json` uses `malt.ts-core-lock/v2` and binds an exact published
-Core version, source commit, module checksum, and go.mod checksum. Builds reject
-module replacements, floating versions, conflicting origin metadata, and
-checksum mismatches. `make audit-core-release` checks the canonical remote tag
-against the locked commit and requires a matching non-draft GitHub Release.
-It does not download a Core WASM manifest or archive.
+`malt-core.lock.json` uses `malt.ts-core-lock/v3`. The resolver checks the
+remote tag and the fetched Git SHA-256 commit, Cargo.lock, the workspace
+version and the authentication corpus. `make audit-core-release` also
+checks the published GitHub Release. The build uses the locked Rust
+toolchain, the wasm32-unknown-unknown target, Cargo's locked release mode
+and the wasm-kzg-precompute feature. Source and Cargo paths are remapped.
+Install the locked toolchain and target with rustup before rebuilding.
 
-Each asset set contains `PROVENANCE.json` and `SHA256SUMS`. Provenance binds
-the exact Core source dependency, malt-ts build-input digest, Go toolchain,
-sealed build environment, target, and required ABI exports. The writer also
-binds the IPA parameter fingerprint, backend/profile artifacts, and Worker
-invariants. Asset checks reject mixed files, stale source digests, altered
-parameters, missing exports, and rehashed but inconsistent provenance.
+Each directory contains `PROVENANCE.json` and `SHA256SUMS`. The checker
+compares the complete file set, the bindings and Worker sources, the module
+SHA-256, and the length and hash of the table against its WASM descriptor.
+The build rejects a changed binary even if a local manifest was regenerated.
+When adopting another release, review a source build first, update the lock
+and public release metadata together, and rebuild both asset sets.
 
 ## Reproducible archives
 

@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { readFileSync } from 'node:fs'
 import { once } from 'node:events'
 import { Worker } from 'node:worker_threads'
 import { expect, it } from 'vitest'
@@ -11,8 +12,7 @@ it('starts with only typed exports and rejects the retired artifact operation', 
     worker.postMessage({
       type: 'init',
       backend: 'all',
-      runtimeURL: new URL('./fixtures/portable-verifier-runtime.mjs', import.meta.url).href,
-      wasmBytes: new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]).buffer
+      wasmBytes: Uint8Array.from(readFileSync(new URL('../assets/verifier/malt-verifier.wasm', import.meta.url))).buffer
     })
     expect((await ready)[0]).toEqual({ type: 'ready', backend: 'all' })
 
@@ -24,10 +24,12 @@ it('starts with only typed exports and rejects the retired artifact operation', 
 
     const current = once(worker, 'message')
     worker.postMessage({ type: 'verify', id: 2, kind: 'authentication', json: '{}' })
-    expect((await current)[0]).toEqual({
-      type: 'result', id: 2,
-      result: '{"profile":"malt.authentication/5","valid":true}'
-    })
+    const [message] = await current
+    expect(message).toMatchObject({ type: 'result', id: 2 })
+    expect(JSON.parse(message.result)).toMatchObject({ profile: 'malt.authentication/5', valid: false })
+    const derived = once(worker, 'message')
+    worker.postMessage({ type: 'verify', id: 3, kind: 'derive', json: '{"profile":1,"label":"AAAAAAAAACo="}' })
+    expect(JSON.parse((await derived)[0].result)).toEqual({ kind: 'index', index: '42' })
   } finally {
     await worker.terminate()
   }
@@ -40,11 +42,10 @@ it('rejects a ready runtime that omitted the current authentication export', asy
     const response = once(worker, 'message')
     worker.postMessage({
       type: 'init', backend: 'all',
-      runtimeURL: new URL('./fixtures/missing-authentication-runtime.mjs', import.meta.url).href,
       wasmBytes: new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]).buffer
     })
     expect((await response)[0]).toMatchObject({
-      type: 'init-error', error: expect.stringContaining('maltVerifyAuthentication')
+      type: 'init-error', error: expect.stringContaining('incompatible Rust Core ABI')
     })
   } finally { await worker.terminate() }
 })

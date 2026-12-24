@@ -1,5 +1,8 @@
 // malt-ts owns browser runtime selection, lifecycle, and Worker RPC.
-// The generated WASM behind this controller imports the pinned MALT Core SDK.
+// The Worker loads the Rust Core host from this release directory.
+// Use the intrinsic brand across realms, including same-origin iframe views.
+const typedArrayName = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype), Symbol.toStringTag).get;
+const isBytes = value => typedArrayName.call(value) === "Uint8Array";
 const BACKENDS = new Set(["kzg", "ipa"]);
 const IPA_PROFILES = new Set(["direct", "compact", "fast"]);
 
@@ -154,9 +157,8 @@ export class MaltWriterWorker {
     backend,
     profile = "",
     module,
-    wasmExecURL,
     workerURL,
-    rustKzg,
+    kzg,
     onPrecompute,
     workerFactory = defaultWorkerFactory,
   }) {
@@ -166,9 +168,6 @@ export class MaltWriterWorker {
     } catch {
       throw new Error("module must be a compiled WebAssembly.Module");
     }
-    if (typeof wasmExecURL !== "string" || wasmExecURL.length === 0) {
-      throw new Error("wasmExecURL must be a non-empty string");
-    }
     if (typeof workerFactory !== "function") {
       throw new Error("workerFactory must be a function");
     }
@@ -177,7 +176,8 @@ export class MaltWriterWorker {
     const fatal = onceSignal();
     this.#state = {
       phase: "initializing",
-      rustKzg,
+      customWorker: workerFactory !== defaultWorkerFactory,
+      kzg,
       onPrecompute,
       error: undefined,
       ready,
@@ -202,10 +202,10 @@ export class MaltWriterWorker {
       });
       worker.postMessage({
         type: "initialize",
+        hostURL: new URL("./malt-host.mjs", workerURL || import.meta.url).href,
         ...this.#target,
         module,
-        wasmExecURL,
-        ...(rustKzg ? { rustKzg } : {}),
+        ...(kzg ? { kzg } : {}),
       });
     } catch (error) {
       this.#fail(error);
@@ -237,13 +237,18 @@ export class MaltWriterWorker {
         return;
       }
     }
-    if (this.#state.rustKzg && (message.type === "ready" || message.type === "precompute")) {
-      const { kzgPrecompute, precomputeError } = message;
+    if (this.#state.kzg && (message.type === "ready" || message.type === "precompute")) {
       const update = message.type === "precompute";
-      const mode = this.#state.rustKzg.mode;
+      const mode = this.#state.kzg.mode;
+      // A host-injected Worker can implement only the base ABI without
+      // optional table operations. The packaged Worker must report its state.
+      const baseOnly = this.#state.customWorker && !update && !Object.hasOwn(message, "kzgPrecompute");
+      const { kzgPrecompute, precomputeError } = baseOnly
+        ? { kzgPrecompute: mode === "disabled" ? "disabled" : "fallback", precomputeError: "Worker has no table support" }
+        : message;
       const allowed = update || mode === "eager" ? ["ready", "fallback"]
         : [mode === "disabled" ? "disabled" : "loading"];
-      if (!allowed.includes(kzgPrecompute) || (update &&
+      if ((!baseOnly && !allowed.includes(kzgPrecompute)) || (update &&
           (this.#state.phase !== "ready" || this.#state.table?.kzgPrecompute !== "loading"))) {
         this.#fail("invalid KZG table state");
         return;
@@ -344,8 +349,8 @@ export class MaltWriterWorker {
     // Structured clone copies the entire backing buffer, even for a tiny
     // subarray. Transfer only our own compact copies or an opted-in import.
     args = args.map(arg => {
-      if (!(arg instanceof Uint8Array)) throw new Error("expected writer byte arguments");
-      if (arg.byteLength > (this.#state.rustKzg ? 0x7fffffff : 96 * 1024 * 1024)) {
+      if (!isBytes(arg)) throw new Error("expected writer byte arguments");
+      if (arg.byteLength > 0x7fffffff) {
         throw new Error("writer argument exceeds runtime input size");
       }
       if (!arg.byteOffset && arg.byteLength === arg.buffer.byteLength) return arg;
@@ -393,7 +398,7 @@ export class MaltWriterWorker {
     return this.#request(backend, "createAuthentication", [stateJSON]);
   }
   importAuthentication(backend, candidateJSON) {
-    const transfer = candidateJSON instanceof Uint8Array &&
+    const transfer = isBytes(candidateJSON) &&
       candidateJSON.buffer instanceof ArrayBuffer && candidateJSON.byteOffset === 0 &&
       candidateJSON.byteLength > 0 && candidateJSON.byteLength === candidateJSON.buffer.byteLength
       ? [candidateJSON.buffer] : [];
@@ -421,7 +426,6 @@ export async function createMaltWriterWorker({
   backend,
   profile = "",
   wasmURL,
-  wasmExecURL = new URL("./wasm_exec.js", import.meta.url),
   workerURL = new URL("./malt-writer-worker.mjs", import.meta.url),
   module,
   fetch: fetchFunction = globalThis.fetch,
@@ -461,10 +465,9 @@ export async function createMaltWriterWorker({
     backend,
     profile,
     module: compiledModule,
-    wasmExecURL: String(wasmExecURL),
     workerURL,
     ...(kzgPrecompute !== undefined ? {
-      rustKzg: { mode: kzgPrecompute, wasmURL, tableURL: kzgPrecomputeURL, workerURL: String(workerURL) },
+      kzg: { mode: kzgPrecompute, wasmURL, tableURL: kzgPrecomputeURL, workerURL: String(workerURL) },
       onPrecompute,
     } : {}),
     ...(workerFactory ? { workerFactory } : {}),

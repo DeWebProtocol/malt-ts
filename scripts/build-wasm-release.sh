@@ -10,7 +10,7 @@ if [[ ! "${release_version}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]
 	exit 1
 fi
 
-for command_name in awk env find git go gzip install mktemp node sha256sum tar; do
+for command_name in awk env find git gzip install mktemp node sha256sum tar; do
 	command -v "${command_name}" >/dev/null 2>&1 || {
 		printf 'required command not found: %s\n' "${command_name}" >&2
 		exit 1
@@ -63,28 +63,8 @@ git -C "${repo_root}" archive --format=tar "${source_commit}" | tar -x -C "${bui
 "${build_source}/scripts/check-wasm.sh" "${temporary}/assets"
 cp "${temporary}/assets/verifier/"* "${verifier_staging}/"
 cp "${temporary}/assets/writer/"* "${writer_staging}/"
-pin="$("${build_source}/scripts/resolve-core.sh")"
-IFS=$'\t' read -r _ _ core_module_dir _ _ <<<"${pin}"
-authentication_corpus_sha256="$(sha256sum "${core_module_dir}/conformance/authentication-v1.json" | awk '{print $1}')"
-
+authentication_corpus_sha256="$(node -p "require(process.argv[1]).corpus_sha256" "$repo_root/malt-core.lock.json")"
 chmod 0644 "${verifier_staging}/"* "${writer_staging}/"*
-(
-	cd "${verifier_staging}"
-	sha256sum --text malt-verifier.wasm wasm_exec.js PROVENANCE.json >SHA256SUMS
-)
-(
-	cd "${writer_staging}"
-	sha256sum --text \
-		malt-writer-kzg.wasm \
-		malt-writer-ipa-direct.wasm \
-		malt-writer-ipa-compact.wasm \
-		malt-writer-ipa-fast.wasm \
-		malt-writer-worker.mjs \
-		malt-writer-workers.mjs \
-		wasm_exec.js \
-		PROVENANCE.json >SHA256SUMS
-)
-chmod 0644 "${verifier_staging}/SHA256SUMS" "${writer_staging}/SHA256SUMS"
 
 verifier_digest="$(sha256sum "${verifier_staging}/SHA256SUMS" | awk '{print $1}')"
 writer_digest="$(sha256sum "${writer_staging}/SHA256SUMS" | awk '{print $1}')"
@@ -125,20 +105,20 @@ MANIFEST_PATH="${temporary}/WASM-RELEASE.json" node -e '
 	const manifest = {
 		schema: "malt.ts-wasm-release/v1",
 		source_repository: "https://github.com/DeWebProtocol/malt-ts.git",
-		source_module: "github.com/dewebprotocol/malt-ts",
+		source_package: "@dewebprotocol/malt",
 		source_version: process.env.MALT_VERSION,
 		source_commit: process.env.MALT_COMMIT,
 		source_epoch: Number(process.env.SOURCE_EPOCH),
 		build_inputs_sha256: provenance.build_inputs_sha256,
 		core: provenance.core,
-		go_version: provenance.go_version,
-		go_toolchain: provenance.go_toolchain,
-		target: "js/wasm",
+		target: provenance.target,
+		features: provenance.features,
+		abi: provenance.abi,
 		archive_format: "ustar+gzip",
 		conformance_corpora: {
 			authentication: {schema: "malt.conformance.authentication/1", sha256: process.env.AUTHENTICATION_CORPUS_SHA256},
 		},
-		codegen_environment: {CGO_ENABLED: "0", GOEXPERIMENT: "none", GOWASM: "", GOFIPS140: "off"},
+
 		components: {verifier: component("VERIFIER"), writer: component("WRITER")}
 	}
 	fs.writeFileSync(process.env.MANIFEST_PATH, `${JSON.stringify(manifest, null, 2)}\n`)

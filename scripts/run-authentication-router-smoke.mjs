@@ -8,7 +8,7 @@ import { createMaltWriterWorker } from '../assets/writer/malt-writer-workers.mjs
 
 const [assetDirectory, nodeHarness] = process.argv.slice(2)
 assert(assetDirectory && nodeHarness, 'usage: run-authentication-router-smoke.mjs ASSET_DIRECTORY CORE_NODE_HARNESS')
-const module = await WebAssembly.compile(await readFile(`${assetDirectory}/malt-writer-ipa-compact.wasm`))
+const module = await WebAssembly.compile(await readFile(`${assetDirectory}/malt-writer.wasm`))
 const threads = []
 class WorkerAdapter {
   constructor(workerURL) {

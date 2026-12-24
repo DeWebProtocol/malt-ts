@@ -26,18 +26,14 @@ jobs:
           node-version: 22.12.0
           cache: npm
 
-      - name: Set up Go
-        uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: true
+      - name: Install the locked Rust toolchain
+        run: rustup toolchain install "$(node -p "require('./malt-core.lock.json').rust_version")" --profile minimal --target wasm32-unknown-unknown
 
       - name: Install package dependencies
         run: npm ci
 
       - name: Verify public API and browser runtime
         run: |
-          node --test scripts/check-writer-backends.test.mjs
           npm test
           npm run typecheck
 
@@ -48,10 +44,12 @@ jobs:
 
       - name: Rebuild and verify WASM
         run: |
-          go test ./...
           make check-wasm
           make test-wasm WASM_OUT=dist/ci-wasm
           node scripts/check-wasm-rebuild.mjs assets dist/ci-wasm
+
+      - name: Test the packaged Workers in Chrome
+        run: CHROME="$(command -v google-chrome)" node scripts/test-rust-kzg.mjs assets/writer
 
       - name: Verify reproducible WASM release archives
         run: make test-wasm-release

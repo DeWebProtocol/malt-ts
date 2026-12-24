@@ -1,73 +1,48 @@
 // @vitest-environment node
-import { spawnSync } from 'node:child_process'
-import fs from 'node:fs'
-import os from 'node:os'
-import path from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { afterEach, expect, it } from 'vitest'
+import { mkdtempSync, readFileSync, cpSync, writeFileSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { checkLock, checkTag, checkRelease, checkSource, lock, sha } from '../scripts/core.mjs'
+import { checkAssets } from '../scripts/wasm.mjs'
+import { wasmAssetSetFiles } from '../vite/index.mjs'
 
-function audit({ version = 'v0.0.9-RC.1', draft = false, tag = version,
-  url = `https://github.com/DeWebProtocol/malt-core/releases/tag/${version}`,
-  prerelease = version.includes('-'), resolveStatus = 0 } = {}) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'malt-ts-release-audit.'))
-  try {
-    const scripts = path.join(root, 'scripts'), bin = path.join(root, 'bin')
-    fs.mkdirSync(scripts); fs.mkdirSync(bin)
-    for (const name of ['audit-core-release.sh', 'check-core-release.mjs']) {
-      fs.copyFileSync(path.resolve('scripts', name), path.join(scripts, name))
-    }
-    // Canonical tag and module digest rejection have separate behavioral tests.
-    // Assert this audit invokes that gate and stops if it rejects the source.
-    fs.writeFileSync(path.join(scripts, 'resolve-core.sh'), `#!/bin/sh
-[ "$1" = --audit-source-tag ] || exit 98
-[ ${resolveStatus} = 0 ] || exit ${resolveStatus}
-printf '%s\\t%s\\t/tmp/core\\th1:YWJj\\th1:ZGVm\\n' '${version}' '${'1'.repeat(40)}'
-`, { mode: 0o755 })
-    fs.writeFileSync(path.join(root, 'malt-core.lock.json'), JSON.stringify({
-      schema: 'malt.ts-core-lock/v2', module_path: 'github.com/dewebprotocol/malt-core',
-      module_version: version, source_repository: 'https://github.com/DeWebProtocol/malt-core.git',
-      source_commit: '1'.repeat(40), module_sum: 'h1:YWJj', go_mod_sum: 'h1:ZGVm'
-    }))
-    fs.writeFileSync(path.join(root, 'release.json'), JSON.stringify({
-      tagName: tag, isDraft: draft, isPrerelease: prerelease, url
-    }))
-    fs.writeFileSync(path.join(bin, 'gh'), `#!/usr/bin/env node
-const fs = require('node:fs')
-const args = process.argv.slice(2)
-if (args[0] !== 'release' || args[1] !== 'view' || args[2] !== '${version}') process.exit(99)
-process.stdout.write(fs.readFileSync(process.env.AUDIT_FIXTURE + '/release.json'))
-`, { mode: 0o755 })
-    return spawnSync('bash', [path.join(scripts, 'audit-core-release.sh')], {
-      encoding: 'utf8', timeout: 10000,
-      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, AUDIT_FIXTURE: root }
-    })
-  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+const temporary = []
+const scratch = () => {
+  const dir = mkdtempSync(join(tmpdir(), 'malt-core-'))
+  temporary.push(dir)
+  return dir
 }
+afterEach(() => temporary.splice(0).forEach(dir => rmSync(dir, { recursive: true, force: true })))
 
-describe('published Core source release audit', () => {
-  for (const version of ['v0.0.8', 'v0.0.9-RC.1']) {
-    it(`accepts published source ${version} without WASM release assets`, () => {
-      const result = audit({ version })
-      expect(result.error).toBeUndefined()
-      expect(result.status, result.stderr).toBe(0)
-      expect(result.stdout).toContain(`MALT Core ${version} release`)
-    })
-  }
-  for (const [name, options] of [
-    ['a draft release', { draft: true }],
-    ['a different published tag', { tag: 'v0.0.9-rc.1' }],
-    ['another source repository', { url: 'https://github.com/another/core/releases/tag/v0.0.9-RC.1' }],
-    ['a mismatched prerelease declaration', { prerelease: false }]
-  ]) {
-    it(`rejects ${name}`, () => {
-      const result = audit(options)
-      expect(result.error).toBeUndefined()
-      expect(result.status).not.toBe(0)
-      expect(result.stderr).toMatch(/does not match the locked published Core source/)
-    })
-  }
-  it('stops on failed source tag or module checksum validation', () => {
-    const result = audit({ resolveStatus: 42 })
-    expect(result.status).toBe(42)
-    expect(result.stdout).toBe('')
-  })
+it.each(Object.keys(lock))('rejects invalid or floating Core %s', field => {
+  expect(() => checkLock({ ...lock, [field]: 'main' })).toThrow()
+})
+const tag = 'refs/tags/' + lock.version
+const ref = lock.source_commit + '\t' + tag
+const other = '0'.repeat(64) + '\t' + tag
+it('binds lightweight and peeled annotated tags', () => {
+  checkTag(ref)
+  checkTag(other + '\n' + ref + '^{}')
+})
+it.each([other, ref + '\n' + other + '^{}', ref + '\n' + ref, ref + '^{}', ref + '-rc.1', ''])(
+  'rejects missing, moved or ambiguous tag %s', refs => expect(() => checkTag(refs)).toThrow())
+const release = { tagName: lock.version, isDraft: false, isPrerelease: false,
+  url: 'https://github.com/DeWebProtocol/malt-core-rust/releases/tag/' + lock.version }
+it('requires the published Core release', () => checkRelease(release))
+it.each([{ tagName: 'main' }, { isDraft: true }, { isPrerelease: true }, { url: 'https://example.test' }])(
+  'rejects an inconsistent release %j', delta => expect(() => checkRelease({ ...release, ...delta })).toThrow())
+it('checks Cargo.lock before compiling', () => {
+  const dir = scratch()
+  writeFileSync(join(dir, 'Cargo.lock'), '')
+  expect(() => checkSource(dir)).toThrow('Cargo lock mismatch')
+})
+it.each(['writer', 'verifier'])('checks the distributed %s asset set', kind => checkAssets(kind, 'assets/' + kind))
+it.each(wasmAssetSetFiles.writer.filter(name => name !== 'SHA256SUMS'))('rejects rehashed changes to %s', name => {
+  const dir = scratch()
+  cpSync('assets/writer', dir, { recursive: true })
+  writeFileSync(join(dir, name), 'changed')
+  const files = wasmAssetSetFiles.writer.filter(file => file !== 'SHA256SUMS')
+  writeFileSync(join(dir, 'SHA256SUMS'), files.map(file => sha(readFileSync(join(dir, file))) + '  ' + file + '\n').join(''))
+  expect(() => checkAssets('writer', dir)).toThrow()
 })
