@@ -135,9 +135,15 @@ async function downloadTable(url, length) {
   }
 }
 
-async function installTable(url, length) {
+async function installTable({ wasmURL, tableURL }, meta) {
   try {
-    const bytes = await downloadTable(url, length);
+    // Blob/data URLs have no sibling directory. In that case the Worker
+    // directory also serves as the base for the default table filename.
+    const filename = `kzg-precomputed.${meta.sha256}.bin`;
+    const url = tableURL !== undefined
+      ? new URL(tableURL, import.meta.url)
+      : new URL(filename, /^(blob|data):/i.test(wasmURL) ? import.meta.url : wasmURL);
+    const bytes = await downloadTable(url, meta.length);
     rustCall(17, [bytes]);
     return { kzgPrecompute: "ready" };
   } catch (error) {
@@ -146,7 +152,8 @@ async function installTable(url, length) {
   }
 }
 
-async function initializeRust(module, { mode, wasmURL }) {
+async function initializeRust(module, options) {
+  const { mode } = options;
   if (loadedBackend !== "kzg" || !["background", "eager", "disabled"].includes(mode)) {
     throw new Error("invalid Rust KZG writer options");
   }
@@ -156,15 +163,14 @@ async function initializeRust(module, { mode, wasmURL }) {
       !/^[0-9a-f]{64}$/.test(meta.sha256) || meta.installed !== false) {
     throw new Error("incompatible Rust KZG table descriptor");
   }
-  const url = new URL(`kzg-precomputed.${meta.sha256}.bin`, wasmURL);
   const target = { backend: "kzg", profile: "" };
   const initial = mode === "eager"
-    ? await installTable(url, meta.length)
+    ? await installTable(options, meta)
     : { kzgPrecompute: mode === "disabled" ? "disabled" : "loading" };
   ready = true;
   self.postMessage({ type: "ready", ...target, ...initial });
   if (mode === "background") {
-    const result = await installTable(url, meta.length);
+    const result = await installTable(options, meta);
     self.postMessage({ type: "precompute", ...target, ...result });
   }
 }

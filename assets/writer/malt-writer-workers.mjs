@@ -418,6 +418,7 @@ export async function createMaltWriterWorker({
   compile: compileFunction = globalThis.WebAssembly?.compile?.bind(globalThis.WebAssembly),
   workerFactory,
   kzgPrecompute,
+  kzgPrecomputeURL,
   onPrecompute,
   signal,
   onPhase,
@@ -450,7 +451,10 @@ export async function createMaltWriterWorker({
     module: compiledModule,
     wasmExecURL: String(wasmExecURL),
     workerURL,
-    ...(kzgPrecompute !== undefined ? { rustKzg: { mode: kzgPrecompute, wasmURL }, onPrecompute } : {}),
+    ...(kzgPrecompute !== undefined ? {
+      rustKzg: { mode: kzgPrecompute, wasmURL, tableURL: kzgPrecomputeURL },
+      onPrecompute,
+    } : {}),
     ...(workerFactory ? { workerFactory } : {}),
   });
 }

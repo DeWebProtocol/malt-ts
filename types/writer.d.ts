@@ -22,6 +22,7 @@ export interface WriterStatus {
 }
 
 export interface BrowserMaltWriterOptions {
+  /** Writer asset directory relative to the document base. Defaults to ./writer/. */
   baseURL?: string | URL
   browserOrigin?: string
   navigator?: Pick<Navigator, 'hardwareConcurrency'> & { deviceMemory?: number }
@@ -30,6 +31,8 @@ export interface BrowserMaltWriterOptions {
   rustKzgWasmURL?: string | URL
   /** Requires rustKzgWasmURL. Defaults to background for Rust KZG. */
   kzgPrecompute?: KzgPrecomputeMode
+  /** Optional table URL relative to the Writer directory. The WASM digest still applies. */
+  kzgPrecomputeURL?: string | URL
   beforeWorkerStart?: (target: { backend: MaltBackend; profile: string; signal: AbortSignal }) => void | Promise<void>
   onStatus?: (status: WriterStatus) => void
   importController?: (url: string) => Promise<unknown>

@@ -47,10 +47,10 @@ export function selectIPAWriterProfile({
   return capabilities.low ? 'direct' : 'compact'
 }
 
-export function browserWriterAssetURLs(baseURL, browserOrigin = globalThis.location?.origin) {
+export function browserWriterAssetURLs(baseURL, browserOrigin = globalThis.document?.baseURI || globalThis.location?.href) {
   const origin = String(browserOrigin || '').trim()
   if (!origin) throw new Error('browser origin is required for MALT writer assets')
-  const base = new URL(String(baseURL || '/writer/'), origin)
+  const base = new URL(String(baseURL || './writer/'), origin)
   if (!base.pathname.endsWith('/')) base.pathname += '/'
   return Object.freeze({
     controller: new URL('malt-writer-workers.mjs', base).toString(),
@@ -118,7 +118,7 @@ export class BrowserMaltWriterRouter {
     ['ipa', Object.freeze({ backend: 'ipa', state: 'idle', profile: '' })]
   ])
 
-  constructor({ controller, assets, navigator: navigatorLike, ipaPreference, rustKzgWasmURL, kzgPrecompute, beforeWorkerStart, onStatus }) {
+  constructor({ controller, assets, navigator: navigatorLike, ipaPreference, rustKzgWasmURL, kzgPrecompute, kzgPrecomputeURL, beforeWorkerStart, onStatus }) {
     if (typeof controller?.createMaltWriterWorker !== 'function') {
       throw new Error('MALT writer controller did not export createMaltWriterWorker')
     }
@@ -130,8 +130,12 @@ export class BrowserMaltWriterRouter {
       const mode = kzgPrecompute === undefined ? 'background' : kzgPrecompute
       if (!['disabled', 'background', 'eager'].includes(mode)) throw new Error('invalid kzgPrecompute mode')
       if (!String(rustKzgWasmURL).trim()) throw new Error('empty Rust KZG WASM URL')
-      this.#rustKzg = { wasmURL: new URL(rustKzgWasmURL, assets.controller).href, mode }
-    } else if (kzgPrecompute !== undefined) {
+      this.#rustKzg = {
+        wasmURL: new URL(rustKzgWasmURL, assets.controller).href,
+        mode,
+        tableURL: mode === 'disabled' || kzgPrecomputeURL === undefined ? undefined : String(kzgPrecomputeURL)
+      }
+    } else if (kzgPrecompute !== undefined || kzgPrecomputeURL !== undefined) {
       throw new Error('kzgPrecompute requires rustKzgWasmURL')
     }
     this.#beforeWorkerStart = beforeWorkerStart
@@ -299,6 +303,7 @@ export class BrowserMaltWriterRouter {
               ...(rust ? {
                 wasmURL: rust.wasmURL,
                 kzgPrecompute: rust.mode,
+                kzgPrecomputeURL: rust.tableURL,
                 onPrecompute: detail => {
                   if (this.#active?.runtime !== runtime || !runtime) return
                   this.#setStatus(backend, 'ready', profile, undefined, { ...this.status(backend), ...detail })
@@ -521,12 +526,13 @@ export class BrowserMaltWriterRouter {
 }
 
 export async function createBrowserMaltWriter({
-  baseURL = '/writer/',
+  baseURL = './writer/',
   browserOrigin,
   navigator: navigatorLike = globalThis.navigator,
   ipaPreference = defaultIPAWriterPreference,
   rustKzgWasmURL,
   kzgPrecompute,
+  kzgPrecomputeURL,
   beforeWorkerStart,
   onStatus,
   importController = (url) => import(/* @vite-ignore */ url)
@@ -541,6 +547,7 @@ export async function createBrowserMaltWriter({
     ipaPreference,
     rustKzgWasmURL,
     kzgPrecompute,
+    kzgPrecomputeURL,
     beforeWorkerStart,
     onStatus
   })

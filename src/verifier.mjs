@@ -2,8 +2,8 @@ import { VerificationPool } from './verification-pool.mjs'
 
 const verificationPool = new VerificationPool()
 export const authenticationPathVerifierProfile = "malt.authentication/5"
-export const defaultVerifierRuntimeURL = '/verifier/wasm_exec.js'
-export const defaultVerifierWASMURL = '/verifier/malt-verifier.wasm'
+export const defaultVerifierRuntimeURL = './verifier/wasm_exec.js'
+export const defaultVerifierWASMURL = './verifier/malt-verifier.wasm'
 
 const providerEntries = new Map()
 const providerLeaseEntries = new WeakMap()
@@ -424,7 +424,7 @@ function invalidResult(profile, err) {
 }
 
 function absoluteURL(raw) {
-  return new URL(raw, globalThis.location?.href || 'http://localhost/').toString()
+  return new URL(raw, globalThis.document?.baseURI || globalThis.location?.href || 'http://localhost/').toString()
 }
 
 function throwIfAborted(signal) {

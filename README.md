@@ -211,8 +211,8 @@ import {
 const lease = createBrowserVerifierLease()
 const verifier = await loadBrowserVerifier({
   lease,
-  runtimeURL: '/verifier/<asset-set>/wasm_exec.js',
-  wasmURL: '/verifier/<asset-set>/malt-verifier.wasm'
+  runtimeURL: './verifier/<asset-set>/wasm_exec.js',
+  wasmURL: './verifier/<asset-set>/malt-verifier.wasm'
 })
 
 const checked = await verifyAuthenticationLocally({ request, result, provider: verifier })
@@ -220,7 +220,7 @@ if (!checked.valid) throw new Error(checked.error || 'MALT verification failed')
 releaseBrowserVerifier(lease)
 
 const writer = await createBrowserMaltWriter({
-  baseURL: '/writer/<asset-set>/'
+  baseURL: './writer/<asset-set>/'
 })
 ```
 
@@ -241,14 +241,18 @@ node scripts/test-rust-kzg.mjs /tmp/malt-rust-writer
 
 Set `CHROME` to the Chromium executable and `CHROME_PROFILE_ROOT` to a
 writable parent for temporary browser profiles if needed. Serve the output
-at `/rust/` alongside the normal Writer assets from this checkout. The Rust
+at `./rust/` alongside the normal `./writer/` assets from this checkout. The Rust
 module is executable code. Use a trusted URL and deploy matched assets.
-The SDK resolves a relative Rust URL against the Writer asset directory.
+Writer and verifier directories default to `./writer/` and `./verifier/`
+relative to the document base, including an HTML base element. A supplied
+`browserOrigin` overrides the document base for the Writer. An explicit
+root-relative or absolute URL remains supported. Resolve Rust WASM and
+custom table URLs relative to the Writer asset directory.
 
 ```ts
 const writer = await createBrowserMaltWriter({
-  baseURL: '/writer/',
-  rustKzgWasmURL: '/rust/malt-writer-kzg-rust.wasm',
+  baseURL: './writer/',
+  rustKzgWasmURL: '../rust/malt-writer-kzg-rust.wasm',
   kzgPrecompute: 'background',
   onStatus(status) {
     if (status.kzgPrecompute === 'fallback') console.warn(status.precomputeError)
@@ -263,8 +267,12 @@ await writer.whenReady('kzg')
 | `eager` | Wait for installation or fallback before reporting ready. |
 | `disabled` | Use Direct without requesting the table. |
 
-The Worker fetches `kzg-precomputed.<sha256>.bin` next to the Rust module.
-Serve this 7.875 MiB file with `Cache-Control: public, max-age=31536000, immutable`.
+The default table filename is `kzg-precomputed.<sha256>.bin`. The Worker
+looks next to the Rust module, or next to the Worker script for a Blob or
+data URL. To host the table independently set `kzgPrecomputeURL`, for
+example `'../tables/kzg.bin'`. Disabled mode skips all table resolution.
+Invalid table URLs follow the same fallback path as a failed request.
+Serve the 7.875 MiB content-addressed file with `Cache-Control: public, max-age=31536000, immutable`.
 The digest comes from the module. Installation checks the decoded length
 and SHA-256 before subsequent operations can use the table. Copying and
 checking the table briefly occupies the Worker. Existing handles remain

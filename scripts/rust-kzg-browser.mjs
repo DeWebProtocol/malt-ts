@@ -9,13 +9,95 @@ const state = {
     label: btoa(String.fromCharCode(i)), target: { '/': 'bafkqaaa' }
   }))
 }
-const options = { baseURL: '/assets/writer/', ipaPreference: 'direct' }
+const options = { ipaPreference: 'direct' }
 const create = writer => writer.createAuthentication('kzg', json(state)).then(JSON.parse)
+
+async function testBlobs(root) {
+  const blob = URL.createObjectURL(await (await fetch('./blob/malt-writer-kzg-rust.wasm')).blob())
+  try {
+    for (const [mode, tableURL, expected] of [
+      ['disabled', 'http://[', 'disabled'],
+      ['background', undefined, 'ready'],
+      ['eager', '../tables/custom.bin', 'ready'],
+      ['background', 'http://[', 'fallback'],
+      ['eager', 'http://[', 'fallback']
+    ]) {
+      const settled = Promise.withResolvers()
+      const writer = await createBrowserMaltWriter({
+        ...options, rustKzgWasmURL: blob, kzgPrecompute: mode, kzgPrecomputeURL: tableURL,
+        onStatus(s) {
+          if (s.kzgPrecompute && s.kzgPrecompute !== 'loading') settled.resolve(s.kzgPrecompute)
+        }
+      })
+      try {
+        await writer.whenReady('kzg')
+        check(await settled.promise === expected, mode + ' Blob table status')
+        check((await create(writer)).root === root, mode + ' Blob root')
+      } finally {
+        writer.terminate()
+      }
+    }
+  } finally {
+    URL.revokeObjectURL(blob)
+  }
+}
+
+async function interop(go) {
+  const rust = await createBrowserMaltWriter({
+    ...options, rustKzgWasmURL: '../direct/malt-writer-kzg-rust.wasm', kzgPrecompute: 'disabled'
+  })
+  try {
+    const list = {
+      descriptor: { layout: 2, derivation_profile: 1, vc_profile: 1 },
+      entries: [0, 4096].map(i => {
+        const bytes = new Uint8Array(8)
+        new DataView(bytes.buffer).setUint32(4, i)
+        return { label: btoa(String.fromCharCode(...bytes)), target: { '/': 'bafkqaaa' } }
+      })
+    }
+    for (const input of [state, list]) {
+      const a = await go.prepareAuthentication('kzg', json(input))
+      const b = await rust.prepareAuthentication('kzg', json(input))
+      check(a === b, 'candidate encoding differs')
+      const candidate = JSON.parse(a)
+      for (const [writer, data] of [[go, b], [rust, a]]) {
+        const imported = JSON.parse(await writer.importAuthentication('kzg', text(data)))
+        check(imported.root === candidate.root, 'cross-runtime import')
+        await writer.closeAuthentication('kzg')
+      }
+      const batch = json({ profile: 'malt.authentication-batch/3', transaction_id: 'test',
+        base: candidate.root, root: candidate.root, candidates: [candidate] })
+      check(await go.validateAuthenticationBatch('kzg', batch) ===
+        await rust.validateAuthenticationBatch('kzg', batch), 'batch digest differs')
+    }
+    const ipa = JSON.parse(await go.prepareAuthentication('ipa', json({
+      descriptor: { ...state.descriptor, vc_profile: 2 }, entries: []
+    })))
+    const batch = json({ profile: 'malt.authentication-batch/3', transaction_id: 'ipa',
+      base: ipa.root, root: ipa.root, candidates: [ipa] })
+    const digest = await go.validateAuthenticationBatch('ipa', batch)
+    const ack = { profile: 'malt.authentication-receipt/3', transaction_id: 'ipa',
+      base: ipa.root, root: ipa.root, digest, durable_boundary: 'test' }
+    for (const writer of [go, rust]) {
+      check(await writer.validateAuthenticationReceipt('kzg', batch, json(ack)) === ipa.root, 'IPA acknowledgement')
+      let rejected = false
+      try {
+        await writer.validateAuthenticationReceipt('kzg', batch, json({ ...ack, digest: '' }))
+      } catch { rejected = true }
+      check(rejected, 'incorrect digest accepted')
+    }
+  } finally {
+    rust.terminate()
+  }
+}
 
 async function run() {
   const go = await createBrowserMaltWriter(options)
   const expected = await create(go)
+  await go.closeAuthentication('kzg')
+  await interop(go)
   go.terminate()
+  await testBlobs(expected.root)
   for (const [test, mode, outcome] of [
     ['slow', undefined, 'ready'], ['slow', 'eager', 'ready'], ['disabled', 'disabled', 'disabled'],
     ['corrupt', 'background', 'fallback'], ['short', 'eager', 'fallback'],
@@ -23,7 +105,7 @@ async function run() {
   ]) {
     const settled = Promise.withResolvers()
     const writer = await createBrowserMaltWriter({
-      ...options, rustKzgWasmURL: `/${test}/malt-writer-kzg-rust.wasm`, kzgPrecompute: mode,
+      ...options, rustKzgWasmURL: `../${test}/malt-writer-kzg-rust.wasm`, kzgPrecompute: mode,
       onStatus(s) {
         if (s.kzgPrecompute && s.kzgPrecompute !== 'loading') settled.resolve(s)
       }
@@ -64,7 +146,8 @@ async function run() {
     writer.terminate()
   }
   const counts = await (await fetch('/counts')).json()
-  check(!counts.disabled && counts.slow === 1, 'disabled or cached table fetched again')
+  check(counts.sibling === 1 && counts.custom === 1, 'Blob table URL resolution')
+  check(!counts.disabled && !counts.direct && counts.slow === 1, 'disabled or cached table fetched again')
   for (const key of ['corrupt', 'short', 'long', 'missing']) check(counts[key] === 1, key + ' fetch count')
 }
 

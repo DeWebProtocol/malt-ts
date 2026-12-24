@@ -87,6 +87,14 @@ describe('browser MALT writer profile selection', () => {
     expect(selectIPAWriterProfile({ preference: 'fast', navigator: { hardwareConcurrency: 8, deviceMemory: 4 } })).toBe('direct')
   })
 
+  it('resolves all default writer resources under a nested app directory', () => {
+    const assets = browserWriterAssetURLs(undefined, 'https://example.org/apps/malt/index.html')
+    const root = 'https://example.org/apps/malt/writer/'
+    for (const url of [assets.controller, assets.worker, assets.wasmExec, assets.wasm.kzg, ...Object.values(assets.wasm.ipa)]) {
+      expect(url.startsWith(root)).toBe(true)
+    }
+  })
+
   it('maps one coordinated release directory to four immutable WASM assets', () => {
     expect(browserWriterAssetURLs('/writer/version/', 'https://gateway.test').wasm).toEqual({
       kzg: 'https://gateway.test/writer/version/malt-writer-kzg.wasm',

@@ -23,9 +23,11 @@ const barrier = Promise.withResolvers()
 const result = Promise.withResolvers()
 const server = createServer(async (req, res) => {
   const url = req.url
+    .replace(/^\/app\/writer\//, '/assets/writer/')
+    .replace(/^\/app\//, '/')
   if (url === '/') {
     res.setHeader('Content-Type', 'text/html')
-    return res.end('<script type="module" src="/scripts/rust-kzg-browser.mjs"></script>')
+    return res.end('<base href="./app/"><script type="module" src="/scripts/rust-kzg-browser.mjs"></script>')
   }
   if (url === '/release') {
     barrier.resolve()
@@ -46,6 +48,11 @@ const server = createServer(async (req, res) => {
   if (file === wasm) {
     res.setHeader('Content-Type', 'application/wasm')
     return res.end(binary)
+  }
+  if (url === '/assets/writer/' + name || url === '/tables/custom.bin') {
+    const key = url.endsWith('/custom.bin') ? 'custom' : 'sibling'
+    requests[key] = (requests[key] || 0) + 1
+    return res.end(table)
   }
   if (file === name) {
     requests[test] = (requests[test] || 0) + 1

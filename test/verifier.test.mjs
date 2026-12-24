@@ -100,6 +100,23 @@ describe('browser verifier workers', () => {
     FakeVerifierWorker.throwNextConstructions = 0
   })
 
+  it('resolves default verifier assets against the document base directory', async () => {
+    vi.stubGlobal('Worker', FakeVerifierWorker)
+    const base = document.createElement('base')
+    base.href = './nested/app/'
+    document.head.append(base)
+    try {
+      const { loadBrowserVerifier } = await import('../src/verifier.mjs')
+      await loadBrowserVerifier()
+      expect(FakeVerifierWorker.instances[0].messages[0]).toMatchObject({
+        runtimeURL: new URL('./verifier/wasm_exec.js', base.href).href,
+        wasmURL: new URL('./verifier/malt-verifier.wasm', base.href).href
+      })
+    } finally {
+      base.remove()
+    }
+  })
+
   it('exposes one portable KZG+IPA worker only after it is ready', async () => {
     vi.stubGlobal('Worker', FakeVerifierWorker)
     FakeVerifierWorker.deferredInitializations.add('all')

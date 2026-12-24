@@ -20,7 +20,8 @@ void loadBrowserVerifier({ lease }).then(() => releaseBrowserVerifier(lease))
 void verifyAuthenticationLocally({ request: { profile: 'malt.authentication/5', root: 'root', operation: 'resolve', steps: [] }, result: {} })
 void createBrowserMaltWriter({ ipaPreference: 'auto' })
 void createBrowserMaltWriter({
-  rustKzgWasmURL: '/rust/malt-writer-kzg-rust.wasm',
+  rustKzgWasmURL: '../rust/malt-writer-kzg-rust.wasm',
+  kzgPrecomputeURL: '../tables/kzg.bin',
   kzgPrecompute: 'background',
   onStatus(status) {
     if (status.kzgPrecompute === 'fallback') void status.precomputeError
