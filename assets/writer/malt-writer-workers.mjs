@@ -3,6 +3,17 @@
 // Use the intrinsic brand across realms, including same-origin iframe views.
 const typedArrayName = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype), Symbol.toStringTag).get;
 const isBytes = value => typedArrayName.call(value) === "Uint8Array";
+const arrayBufferLength = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, "byteLength").get;
+function ownsBuffer(view) {
+  if (!isBytes(view) || view.byteOffset !== 0 || view.byteLength === 0) return false;
+  try {
+    return view.byteLength === arrayBufferLength.call(view.buffer);
+  } catch {
+    // SharedArrayBuffer cannot appear in a transfer list.
+    return false;
+  }
+}
+
 const BACKENDS = new Set(["kzg", "ipa"]);
 const IPA_PROFILES = new Set(["direct", "compact", "fast"]);
 
@@ -398,10 +409,7 @@ export class MaltWriterWorker {
     return this.#request(backend, "createAuthentication", [stateJSON]);
   }
   importAuthentication(backend, candidateJSON) {
-    const transfer = isBytes(candidateJSON) &&
-      candidateJSON.buffer instanceof ArrayBuffer && candidateJSON.byteOffset === 0 &&
-      candidateJSON.byteLength > 0 && candidateJSON.byteLength === candidateJSON.buffer.byteLength
-      ? [candidateJSON.buffer] : [];
+    const transfer = ownsBuffer(candidateJSON) ? [candidateJSON.buffer] : [];
     return this.#request(backend, "importAuthentication", [candidateJSON], transfer);
   }
   applyAuthentication(backend, handle, deltaJSON) {

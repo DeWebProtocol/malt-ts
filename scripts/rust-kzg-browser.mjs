@@ -127,6 +127,14 @@ async function run() {
     const session = JSON.parse(created)
     check(JSON.parse(prepared).root === session.root && JSON.parse(ipa).root, 'switch before session')
     await switched.exportAuthentication('kzg', new frame.contentWindow.Uint8Array(text(session.handle)))
+    const full = new frame.contentWindow.Uint8Array(text(prepared))
+    const part = new frame.contentWindow.Uint8Array(full.length + 1).subarray(1)
+    part.set(full)
+    for (const data of [full, part]) {
+      const imported = JSON.parse(await switched.importAuthentication('kzg', data))
+      check(imported.root === session.root, 'iframe import root')
+    }
+    check(full.buffer.byteLength === 0 && part.buffer.byteLength > 0, 'iframe import ownership')
     await switched.closeAuthentication('kzg')
     frame.remove()
     const pending = switched.prepareAuthentication('kzg', view)
