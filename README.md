@@ -228,6 +228,55 @@ All Gateway results remain untrusted until verified against a root and query
 selected by the caller. Writer results are candidates; this package does not
 publish or promote trusted roots.
 
+### Rust KZG Writer (development)
+
+Use an explicit trusted Rust Core checkout with the `wasm32-unknown-unknown`
+target installed. From this repository, build into a new directory outside
+the release assets and run the Chromium integration test.
+
+```sh
+node scripts/build-rust-kzg.mjs ../malt-core-rust /tmp/malt-rust-writer
+node scripts/test-rust-kzg.mjs /tmp/malt-rust-writer
+```
+
+Set `CHROME` to the Chromium executable and `CHROME_PROFILE_ROOT` to a
+writable parent for temporary browser profiles if needed. Serve the output
+at `/rust/` alongside the normal Writer assets from this checkout. The Rust
+module is executable code. Use a trusted URL and deploy matched assets.
+The SDK resolves a relative Rust URL against the Writer asset directory.
+
+```ts
+const writer = await createBrowserMaltWriter({
+  baseURL: '/writer/',
+  rustKzgWasmURL: '/rust/malt-writer-kzg-rust.wasm',
+  kzgPrecompute: 'background',
+  onStatus(status) {
+    if (status.kzgPrecompute === 'fallback') console.warn(status.precomputeError)
+  }
+})
+await writer.whenReady('kzg')
+```
+
+| Mode | Behavior |
+| --- | --- |
+| `background` (Rust default) | Start in Direct and download the table in the same Worker. |
+| `eager` | Wait for installation or fallback before reporting ready. |
+| `disabled` | Use Direct without requesting the table. |
+
+The Worker fetches `kzg-precomputed.<sha256>.bin` next to the Rust module.
+Serve this 7.875 MiB file with `Cache-Control: public, max-age=31536000, immutable`.
+The digest comes from the module. Installation checks the decoded length
+and SHA-256 before subsequent operations can use the table. Copying and
+checking the table briefly occupies the Worker. Existing handles remain
+valid. A failed download (including a 120-second timeout) or a rejected
+table leaves Direct available. Inspect `writer.status('kzg').kzgPrecompute`
+for `loading`, `ready`, `disabled` or `fallback`. Terminate the Worker to release
+its memory. A cache hit still requires installation in each new instance.
+
+Omit both options to use the release-pinned Go writer. IPA and verifier
+Workers keep their original assets. The Rust files are development outputs
+and are excluded from the npm package, Vite release asset set and Core lock.
+
 ### Shared verification pool
 
 One SDK module shares a FIFO queue across verifier providers. The pool uses

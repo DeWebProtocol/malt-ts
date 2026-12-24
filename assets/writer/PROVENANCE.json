@@ -1,7 +1,7 @@
 {
   "schema": "malt.ts-writer.provenance/v1",
   "source_repository": "https://github.com/DeWebProtocol/malt-ts.git",
-  "build_inputs_sha256": "3f890429af48bc0b4b14f350291dea81d4485a21e13799fa81b5adc9ab2784f8",
+  "build_inputs_sha256": "aec0279ed2b15b9ae9aac315b9b763c84aa3bb36b50740d3059c486ad5a9bcff",
   "core": {
     "module_path": "github.com/dewebprotocol/malt-core",
     "module_version": "v0.0.13",

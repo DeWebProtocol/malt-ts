@@ -1,5 +1,6 @@
 export type MaltBackend = 'kzg' | 'ipa'
 export type IPAWriterProfile = 'direct' | 'compact' | 'fast'
+export type KzgPrecomputeMode = 'disabled' | 'background' | 'eager'
 export type IPAWriterPreference = 'auto' | IPAWriterProfile
 
 export interface BrowserWriterCapabilities {
@@ -16,6 +17,8 @@ export interface WriterStatus {
   readonly error?: string
   readonly phase?: string
   readonly elapsedMs?: number
+  readonly kzgPrecompute?: 'disabled' | 'loading' | 'ready' | 'fallback'
+  readonly precomputeError?: string
 }
 
 export interface BrowserMaltWriterOptions {
@@ -23,6 +26,10 @@ export interface BrowserMaltWriterOptions {
   browserOrigin?: string
   navigator?: Pick<Navigator, 'hardwareConcurrency'> & { deviceMemory?: number }
   ipaPreference?: IPAWriterPreference
+  /** Explicit Rust KZG module, resolved relative to the writer asset directory. */
+  rustKzgWasmURL?: string | URL
+  /** Requires rustKzgWasmURL. Defaults to background for Rust KZG. */
+  kzgPrecompute?: KzgPrecomputeMode
   beforeWorkerStart?: (target: { backend: MaltBackend; profile: string; signal: AbortSignal }) => void | Promise<void>
   onStatus?: (status: WriterStatus) => void
   importController?: (url: string) => Promise<unknown>

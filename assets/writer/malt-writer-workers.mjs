@@ -156,6 +156,8 @@ export class MaltWriterWorker {
     module,
     wasmExecURL,
     workerURL,
+    rustKzg,
+    onPrecompute,
     workerFactory = defaultWorkerFactory,
   }) {
     this.#target = requireTarget(backend, profile);
@@ -175,6 +177,8 @@ export class MaltWriterWorker {
     const fatal = onceSignal();
     this.#state = {
       phase: "initializing",
+      rustKzg,
+      onPrecompute,
       error: undefined,
       ready,
       fatal,
@@ -201,6 +205,7 @@ export class MaltWriterWorker {
         ...this.#target,
         module,
         wasmExecURL,
+        ...(rustKzg ? { rustKzg } : {}),
       });
     } catch (error) {
       this.#fail(error);
@@ -229,6 +234,26 @@ export class MaltWriterWorker {
         this.#fail(
           `Worker ${field} ${JSON.stringify(message[field])}, expected ${JSON.stringify(this.#target[field])}`,
         );
+        return;
+      }
+    }
+    if (this.#state.rustKzg && (message.type === "ready" || message.type === "precompute")) {
+      const { kzgPrecompute, precomputeError } = message;
+      const update = message.type === "precompute";
+      const mode = this.#state.rustKzg.mode;
+      const allowed = update || mode === "eager" ? ["ready", "fallback"]
+        : [mode === "disabled" ? "disabled" : "loading"];
+      if (!allowed.includes(kzgPrecompute) || (update &&
+          (this.#state.phase !== "ready" || this.#state.table?.kzgPrecompute !== "loading"))) {
+        this.#fail("invalid KZG table state");
+        return;
+      }
+      this.#state.table = Object.freeze({
+        kzgPrecompute,
+        ...(kzgPrecompute === "fallback" ? { precomputeError: String(precomputeError) } : {}),
+      });
+      if (update) {
+        this.#state.onPrecompute?.(this.#state.table);
         return;
       }
     }
@@ -300,6 +325,7 @@ export class MaltWriterWorker {
     return Object.freeze({
       ...this.#target,
       state: this.#state.phase,
+      ...this.#state.table,
       ...(this.#state.error ? { error: this.#state.error.message } : {}),
     });
   }
@@ -391,6 +417,8 @@ export async function createMaltWriterWorker({
     globalThis.WebAssembly?.compileStreaming?.bind(globalThis.WebAssembly),
   compile: compileFunction = globalThis.WebAssembly?.compile?.bind(globalThis.WebAssembly),
   workerFactory,
+  kzgPrecompute,
+  onPrecompute,
   signal,
   onPhase,
 } = {}) {
@@ -422,6 +450,7 @@ export async function createMaltWriterWorker({
     module: compiledModule,
     wasmExecURL: String(wasmExecURL),
     workerURL,
+    ...(kzgPrecompute !== undefined ? { rustKzg: { mode: kzgPrecompute, wasmURL }, onPrecompute } : {}),
     ...(workerFactory ? { workerFactory } : {}),
   });
 }

@@ -817,3 +817,45 @@ it('cancels queued creation after a fatal runtime loss', async () => {
   expect(factory).toHaveBeenCalledOnce()
   writer.terminate()
 })
+
+describe('Rust KZG acceleration', () => {
+  const options = { browserOrigin: 'https://malt.test', baseURL: '/writer/',
+    rustKzgWasmURL: '../rust/kzg.wasm' }
+
+  it('keeps retained handles valid across background completion and ignores stale notifications', async () => {
+    const calls = []
+    const writer = await createBrowserMaltWriter({
+      ...options,
+      importController: async () => ({
+        createMaltWriterWorker(target) {
+          calls.push(target)
+          return fakeRuntime(target, { runtimeState: { state: 'ready', kzgPrecompute: 'loading' } })
+        }
+      })
+    })
+    const { handle } = JSON.parse(await writer.createAuthentication('kzg', new Uint8Array()))
+    expect(calls[0]).toMatchObject({ wasmURL: 'https://malt.test/rust/kzg.wasm', kzgPrecompute: 'background' })
+    expect(writer.status('kzg')).toMatchObject({ state: 'ready', kzgPrecompute: 'loading' })
+    calls[0].onPrecompute({ kzgPrecompute: 'ready' })
+    expect(writer.status('kzg').kzgPrecompute).toBe('ready')
+    await writer.exportAuthentication('kzg', new TextEncoder().encode(handle))
+    expect(calls).toHaveLength(1)
+    writer.terminateBackend('kzg')
+    await writer.whenReady('kzg')
+    calls[0].onPrecompute({ kzgPrecompute: 'fallback' })
+    expect(writer.status('kzg').kzgPrecompute).toBe('loading')
+    await writer.whenReady('ipa')
+    expect(calls[2].kzgPrecompute).toBeUndefined()
+    expect(calls[2].wasmURL).toContain('/writer/malt-writer-ipa-')
+    expect(writer.status('ipa').kzgPrecompute).toBeUndefined()
+    writer.terminate()
+  })
+
+  it('rejects unknown modes and options without an explicit Rust module', async () => {
+    const importController = async () => ({ createMaltWriterWorker })
+    await expect(createBrowserMaltWriter({ ...options, importController, kzgPrecompute: 'auto' }))
+      .rejects.toThrow('invalid kzgPrecompute')
+    await expect(createBrowserMaltWriter({ ...options, importController, rustKzgWasmURL: undefined, kzgPrecompute: 'eager' }))
+      .rejects.toThrow('requires rustKzgWasmURL')
+  })
+})

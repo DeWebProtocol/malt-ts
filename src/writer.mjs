@@ -101,6 +101,7 @@ export class BrowserMaltWriterRouter {
   #assets
   #navigator
   #preference
+  #rustKzg
   #beforeWorkerStart
   #onStatus
   #active = null
@@ -117,7 +118,7 @@ export class BrowserMaltWriterRouter {
     ['ipa', Object.freeze({ backend: 'ipa', state: 'idle', profile: '' })]
   ])
 
-  constructor({ controller, assets, navigator: navigatorLike, ipaPreference, beforeWorkerStart, onStatus }) {
+  constructor({ controller, assets, navigator: navigatorLike, ipaPreference, rustKzgWasmURL, kzgPrecompute, beforeWorkerStart, onStatus }) {
     if (typeof controller?.createMaltWriterWorker !== 'function') {
       throw new Error('MALT writer controller did not export createMaltWriterWorker')
     }
@@ -125,6 +126,14 @@ export class BrowserMaltWriterRouter {
     this.#assets = assets
     this.#navigator = navigatorLike
     this.#preference = ipaPreference
+    if (rustKzgWasmURL !== undefined) {
+      const mode = kzgPrecompute === undefined ? 'background' : kzgPrecompute
+      if (!['disabled', 'background', 'eager'].includes(mode)) throw new Error('invalid kzgPrecompute mode')
+      if (!String(rustKzgWasmURL).trim()) throw new Error('empty Rust KZG WASM URL')
+      this.#rustKzg = { wasmURL: new URL(rustKzgWasmURL, assets.controller).href, mode }
+    } else if (kzgPrecompute !== undefined) {
+      throw new Error('kzgPrecompute requires rustKzgWasmURL')
+    }
     this.#beforeWorkerStart = beforeWorkerStart
     this.#onStatus = onStatus
   }
@@ -230,6 +239,7 @@ export class BrowserMaltWriterRouter {
     const selectedProfile = backend === 'ipa'
       ? selectIPAWriterProfile({ preference: this.#preference, navigator: this.#navigator })
       : ''
+    const rust = backend === 'kzg' && this.#rustKzg
     const profiles = backend === 'ipa' ? fallbackProfiles(selectedProfile) : ['']
     const startedAt = nowMilliseconds()
     const timing = (phase) => ({ phase, elapsedMs: Math.max(0, nowMilliseconds() - startedAt) })
@@ -286,6 +296,14 @@ export class BrowserMaltWriterRouter {
               backend,
               profile,
               wasmURL: backend === 'kzg' ? this.#assets.wasm.kzg : this.#assets.wasm.ipa[profile],
+              ...(rust ? {
+                wasmURL: rust.wasmURL,
+                kzgPrecompute: rust.mode,
+                onPrecompute: detail => {
+                  if (this.#active?.runtime !== runtime || !runtime) return
+                  this.#setStatus(backend, 'ready', profile, undefined, { ...this.status(backend), ...detail })
+                }
+              } : {}),
               wasmExecURL: this.#assets.wasmExec,
               workerURL: this.#assets.worker,
               signal: abortController.signal,
@@ -314,11 +332,18 @@ export class BrowserMaltWriterRouter {
           this.#setStatus(backend, 'loading', profile, undefined, timing('initializing-scheme'))
           await runtime.ready
           throwIfCancelled()
+          const detail = timing('ready')
+          if (rust) {
+            const { kzgPrecompute, precomputeError } = runtime.status(backend)
+            if (!kzgPrecompute) throw new Error('controller does not support Rust KZG')
+            detail.kzgPrecompute = kzgPrecompute
+            if (precomputeError) detail.precomputeError = precomputeError
+          }
           const active = { backend, profile, runtime }
           this.#active = active
           this.#observeFatal(active)
           loading.runtime = null
-          this.#setStatus(backend, 'ready', profile, undefined, timing('ready'))
+          this.#setStatus(backend, 'ready', profile, undefined, detail)
           return runtime
         } catch (error) {
           const cancelled = this.#terminated || abortController.signal.aborted
@@ -500,6 +525,8 @@ export async function createBrowserMaltWriter({
   browserOrigin,
   navigator: navigatorLike = globalThis.navigator,
   ipaPreference = defaultIPAWriterPreference,
+  rustKzgWasmURL,
+  kzgPrecompute,
   beforeWorkerStart,
   onStatus,
   importController = (url) => import(/* @vite-ignore */ url)
@@ -512,6 +539,8 @@ export async function createBrowserMaltWriter({
     assets,
     navigator: navigatorLike,
     ipaPreference,
+    rustKzgWasmURL,
+    kzgPrecompute,
     beforeWorkerStart,
     onStatus
   })
