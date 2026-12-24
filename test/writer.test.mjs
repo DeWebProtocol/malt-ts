@@ -32,7 +32,7 @@ function fakeRuntime(target, {
     ...target,
     ready,
     fatal,
-    status: vi.fn(() => ({ ...target, ...runtimeState })),
+    status: vi.fn(() => ({ ...target, ...(target.backend === 'kzg' ? { kzgPrecompute: 'loading' } : {}), ...runtimeState })),
     validateAuthenticationBatch: vi.fn(async () => 'digest'),
     validateAuthenticationReceipt: vi.fn(async () => 'candidate'),
     prepareAuthentication: vi.fn(async () => 'candidate'),
@@ -87,15 +87,17 @@ describe('browser MALT writer profile selection', () => {
     expect(selectIPAWriterProfile({ preference: 'fast', navigator: { hardwareConcurrency: 8, deviceMemory: 4 } })).toBe('direct')
   })
 
-  it('maps one coordinated release directory to four immutable WASM assets', () => {
-    expect(browserWriterAssetURLs('/writer/version/', 'https://gateway.test').wasm).toEqual({
-      kzg: 'https://gateway.test/writer/version/malt-writer-kzg.wasm',
-      ipa: {
-        direct: 'https://gateway.test/writer/version/malt-writer-ipa-direct.wasm',
-        compact: 'https://gateway.test/writer/version/malt-writer-ipa-compact.wasm',
-        fast: 'https://gateway.test/writer/version/malt-writer-ipa-fast.wasm'
-      }
-    })
+  it('resolves all default writer resources under a nested app directory', () => {
+    const assets = browserWriterAssetURLs(undefined, 'https://example.org/apps/malt/index.html')
+    const root = 'https://example.org/apps/malt/writer/'
+    for (const url of [assets.controller, assets.worker, assets.wasm]) {
+      expect(url.startsWith(root)).toBe(true)
+    }
+  })
+
+  it('uses one Rust module for all writer profiles', () => {
+    expect(browserWriterAssetURLs('/writer/version/', 'https://gateway.test').wasm)
+      .toBe('https://gateway.test/writer/version/malt-writer.wasm')
   })
 })
 
@@ -110,7 +112,7 @@ describe('browser MALT writer initialization phases', () => {
     }
     const runtime = await createMaltWriterWorker({
       backend: 'kzg',
-      wasmURL: 'https://gateway.test/writer/malt-writer-kzg.wasm',
+      wasmURL: 'https://gateway.test/writer/malt-writer.wasm',
       fetch: vi.fn(async () => new Response(wasm)),
       compileStreaming: null,
       compile: vi.fn(async (bytes) => new WebAssembly.Module(bytes)),
@@ -136,7 +138,6 @@ describe('browser MALT writer initialization phases', () => {
     const runtime = new MaltWriterWorker({
       backend: 'kzg',
       module,
-      wasmExecURL: 'https://gateway.test/writer/wasm_exec.js',
       workerURL: 'https://gateway.test/writer/malt-writer-worker.mjs',
       workerFactory: () => worker
     })
@@ -167,6 +168,23 @@ describe('browser MALT writer initialization phases', () => {
       }
     })
     await expect(loading).resolves.toBe('root')
+    const view = new Uint8Array(1024).subarray(16, 19)
+    view.set(bytes)
+    const preparing = runtime.prepareAuthentication('kzg', view)
+    await vi.waitFor(() => expect(worker.postMessage).toHaveBeenCalledTimes(3))
+    const [compact, moved] = worker.postMessage.mock.calls.at(-1)
+    expect(compact.args[0]).toEqual(bytes)
+    expect(compact.args[0].buffer.byteLength).toBe(3)
+    expect(moved).toEqual([compact.args[0].buffer])
+    expect(view.buffer.byteLength).toBe(1024)
+    listeners.get('message')({
+      data: { type: 'response', backend: 'kzg', profile: '', id: compact.id, result: 'ok' }
+    })
+    await preparing
+    for (const invalid of [new DataView(bytes.buffer), new Uint8ClampedArray(3), new Uint16Array(1)]) {
+      await expect(runtime.importAuthentication('kzg', invalid)).rejects.toThrow('writer byte arguments')
+    }
+    expect(worker.postMessage).toHaveBeenCalledTimes(3)
     runtime.terminate()
   })
 
@@ -710,6 +728,76 @@ it('routes retained authentication operations without sending a complete base ag
 })
 
 
+it('drains all in-flight calls before switching, including failures and cold starts', async () => {
+  const harness = loaderHarness(), writer = await harness.writer
+  const pending = deferred(), failed = deferred()
+  const factory = harness.controller.createMaltWriterWorker.getMockImplementation()
+  harness.controller.createMaltWriterWorker.mockImplementationOnce(async target => {
+    const runtime = await factory(target)
+    runtime.prepareAuthentication.mockReturnValueOnce(pending.promise)
+    runtime.validateAuthenticationBatch.mockReturnValueOnce(failed.promise)
+    return runtime
+  })
+  const bytes = new Uint8Array()
+  const first = writer.prepareAuthentication('kzg', bytes)
+  const second = expect(writer.validateAuthenticationBatch('kzg', bytes)).rejects.toThrow('invalid batch')
+  const switching = writer.whenReady('ipa')
+  const back = writer.updateAuthentication('kzg', bytes, bytes)
+  await vi.waitFor(() => expect(harness.runtimes[0]?.validateAuthenticationBatch).toHaveBeenCalled())
+  failed.reject(new Error('invalid batch'))
+  await second
+  expect(harness.runtimes[0].terminate).not.toHaveBeenCalled()
+  pending.resolve('first')
+  await expect(first).resolves.toBe('first')
+  await switching
+  await back
+  expect(harness.attempts.map(a => a.backend)).toEqual(['kzg', 'ipa', 'kzg'])
+  writer.terminate()
+})
+
+it.each(['createAuthentication', 'importAuthentication'])('keeps switches submitted before %s in order', async method => {
+  const harness = loaderHarness(), writer = await harness.writer
+  const bytes = new Uint8Array()
+  const first = writer.prepareAuthentication('kzg', bytes)
+  const second = writer.prepareAuthentication('ipa', bytes)
+  const last = writer[method]('kzg', bytes)
+  await expect(writer.whenReady('ipa')).rejects.toThrow('session is active')
+  const [, candidate, handle] = await Promise.all([first, second, last])
+  expect(candidate).toBe('candidate')
+  expect(harness.attempts.map(a => a.backend)).toEqual(['kzg', 'ipa', 'kzg'])
+  await writer.exportAuthentication('kzg', new TextEncoder().encode(JSON.parse(handle).handle))
+  await writer.closeAuthentication('kzg')
+  writer.terminate()
+})
+
+it('cancels a session waiting behind another backend and releases its reservation', async () => {
+  const harness = loaderHarness(), writer = await harness.writer
+  const ready = writer.whenReady('ipa')
+  const queued = writer.createAuthentication('kzg', new Uint8Array())
+  writer.terminateBackend('kzg')
+  await expect(queued).rejects.toThrow('cancelled')
+  await ready
+  await writer.whenReady('ipa')
+  expect(harness.attempts.map(a => a.backend)).toEqual(['ipa'])
+  writer.terminate()
+})
+
+it('cancels a queued switch without restarting that backend later', async () => {
+  const harness = loaderHarness(), writer = await harness.writer
+  await writer.whenReady('kzg')
+  const done = deferred()
+  harness.runtimes[0].validateAuthenticationReceipt.mockReturnValueOnce(done.promise)
+  const bytes = new Uint8Array()
+  const receipt = writer.validateAuthenticationReceipt('kzg', bytes, bytes)
+  const waiting = writer.whenReady('ipa')
+  writer.terminateBackend('ipa')
+  await expect(waiting).rejects.toThrow('cancelled')
+  done.resolve('root')
+  await expect(receipt).resolves.toBe('root')
+  expect(harness.attempts).toHaveLength(1)
+  writer.terminate()
+})
+
 it('pins the authentication backend during pending create and until explicit close', async () => {
   const harness = loaderHarness()
   const writer = await harness.writer
@@ -816,4 +904,46 @@ it('cancels queued creation after a fatal runtime loss', async () => {
   await Promise.all([checkedPending, checkedQueued])
   expect(factory).toHaveBeenCalledOnce()
   writer.terminate()
+})
+
+describe('Rust KZG acceleration', () => {
+  const options = { browserOrigin: 'https://malt.test', baseURL: '/writer/',
+    wasmURL: '../rust/kzg.wasm' }
+
+  it('keeps retained handles valid across background completion and ignores stale notifications', async () => {
+    const calls = []
+    const writer = await createBrowserMaltWriter({
+      ...options,
+      importController: async () => ({
+        createMaltWriterWorker(target) {
+          calls.push(target)
+          return fakeRuntime(target, { runtimeState: { state: 'ready', kzgPrecompute: 'loading' } })
+        }
+      })
+    })
+    const { handle } = JSON.parse(await writer.createAuthentication('kzg', new Uint8Array()))
+    expect(calls[0]).toMatchObject({ wasmURL: 'https://malt.test/rust/kzg.wasm', kzgPrecompute: 'background' })
+    expect(writer.status('kzg')).toMatchObject({ state: 'ready', kzgPrecompute: 'loading' })
+    calls[0].onPrecompute({ kzgPrecompute: 'ready' })
+    expect(writer.status('kzg').kzgPrecompute).toBe('ready')
+    await writer.exportAuthentication('kzg', new TextEncoder().encode(handle))
+    expect(calls).toHaveLength(1)
+    writer.terminateBackend('kzg')
+    await writer.whenReady('kzg')
+    calls[0].onPrecompute({ kzgPrecompute: 'fallback' })
+    expect(writer.status('kzg').kzgPrecompute).toBe('loading')
+    await writer.whenReady('ipa')
+    expect(calls[2].kzgPrecompute).toBeUndefined()
+    expect(calls[2].wasmURL).toBe(calls[0].wasmURL)
+    expect(writer.status('ipa').kzgPrecompute).toBeUndefined()
+    writer.terminate()
+  })
+
+  it('accepts precomputation with the default WASM and rejects unknown modes', async () => {
+    const importController = async () => ({ createMaltWriterWorker })
+    await expect(createBrowserMaltWriter({ ...options, importController, kzgPrecompute: 'auto' }))
+      .rejects.toThrow('invalid kzgPrecompute')
+    await expect(createBrowserMaltWriter({ ...options, importController, wasmURL: undefined, kzgPrecompute: 'eager' }))
+      .resolves.toBeDefined()
+  })
 })

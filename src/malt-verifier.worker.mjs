@@ -1,3 +1,6 @@
+import { openHost } from '../assets/writer/malt-host.mjs'
+
+let call
 let initialization
 let runtimeFailure
 
@@ -12,7 +15,7 @@ globalThis.addEventListener('message', (event) => {
     initialization = initialize(message)
     void initialization
       .then((module) => {
-        const ready = { type: 'ready', backend: globalThis.maltVerifierLoadedBackend }
+        const ready = { type: 'ready', backend: 'all' }
         if (module) {
           try {
             globalThis.postMessage({ ...ready, wasmModule: module })
@@ -33,34 +36,23 @@ globalThis.addEventListener('message', (event) => {
   }
 })
 
-async function initialize({ backend, runtimeURL, wasmURL, wasmModule, wasmBytes }) {
+async function initialize({ backend, wasmURL, wasmModule, wasmBytes }) {
   if (backend !== 'all') {
     throw new Error(`unsupported worker verifier backend ${JSON.stringify(backend)}`)
   }
-  globalThis.maltVerifierBackend = backend
-  await import(/* @vite-ignore */ runtimeURL)
-  if (typeof globalThis.Go !== 'function') {
-    throw new Error(`${runtimeURL} did not register the Go WebAssembly runtime`)
-  }
-
-  const go = new globalThis.Go()
-  const instantiated = await instantiateVerifierWASM({ wasmURL, wasmModule, wasmBytes }, go.importObject)
-  void go.run(instantiated.instance).catch((err) => {
-    runtimeFailure = errorMessage(err)
-    postFailure('runtime-error', runtimeFailure)
-  })
-  await waitForProvider()
+  const instantiated = await instantiateVerifierWASM({ wasmURL, wasmModule, wasmBytes })
+  call = openHost(instantiated.instance.exports, backend)
   if (wasmURL && !wasmModule && !wasmBytes) return instantiated.module
 }
 
-async function instantiateVerifierWASM({ wasmURL, wasmModule, wasmBytes }, importObject) {
+async function instantiateVerifierWASM({ wasmURL, wasmModule, wasmBytes }) {
   if (isWASMModule(wasmModule)) {
     return {
-      instance: await WebAssembly.instantiate(wasmModule, importObject)
+      instance: await WebAssembly.instantiate(wasmModule)
     }
   }
   if (wasmBytes instanceof ArrayBuffer) {
-    const instantiated = await WebAssembly.instantiate(wasmBytes, importObject)
+    const instantiated = await WebAssembly.instantiate(wasmBytes)
     return { instance: instantiated.instance }
   }
   if (!String(wasmURL || '').trim()) {
@@ -72,10 +64,10 @@ async function instantiateVerifierWASM({ wasmURL, wasmModule, wasmBytes }, impor
   }
   const fallbackResponse = response.clone()
   try {
-    return await WebAssembly.instantiateStreaming(response, importObject)
+    return await WebAssembly.instantiateStreaming(response)
   } catch {
     const bytes = await fallbackResponse.arrayBuffer()
-    return WebAssembly.instantiate(bytes, importObject)
+    return WebAssembly.instantiate(bytes)
   }
 }
 
@@ -90,9 +82,13 @@ async function verify({ id, kind, json }) {
     if (runtimeFailure) throw new Error(`local verifier runtime failed: ${runtimeFailure}`)
     if (!Number.isSafeInteger(id) || id < 1) throw new Error('invalid verifier request ID')
     if (typeof json !== 'string') throw new Error('local verifier request is not JSON text')
-    const fn = selectVerifier(kind)
-    globalThis.postMessage({ type: 'result', id, result: fn(json) })
+    globalThis.postMessage({ type: 'result', id, result: run(kind, json) })
   } catch (err) {
+    if (err instanceof WebAssembly.RuntimeError) {
+      runtimeFailure = errorMessage(err)
+      postFailure('runtime-error', runtimeFailure)
+      return
+    }
     globalThis.postMessage({
       type: 'result',
       id,
@@ -101,33 +97,17 @@ async function verify({ id, kind, json }) {
   }
 }
 
-function selectVerifier(kind) {
+function run(kind, json) {
   switch (kind) {
-    case 'derive':
-      return (json) => { const { profile, label } = JSON.parse(json); return globalThis.maltDeriveCoordinate(profile, Uint8Array.from(atob(label), (c) => c.charCodeAt(0))) }
+    case 'derive': {
+      const { profile, label } = JSON.parse(json)
+      if (!Number.isInteger(profile) || profile < 0 || profile > 255) throw new Error('invalid derivation profile')
+      return call(12, [Uint8Array.of(profile), Uint8Array.from(atob(label), c => c.charCodeAt(0))])
+    }
     case 'authentication':
-      return globalThis.maltVerifyAuthentication
+      return call(11, [new TextEncoder().encode(json)])
     default:
       throw new Error(`unsupported local verifier operation ${JSON.stringify(kind)}`)
-  }
-}
-
-async function waitForProvider() {
-  const deadline = Date.now() + 120_000
-  while (!globalThis.maltVerifierReady) {
-    if (runtimeFailure) throw new Error(`Go WASM runtime failed: ${runtimeFailure}`)
-    if (globalThis.maltVerifierInitError) {
-      throw new Error(`local verifier initialization failed: ${globalThis.maltVerifierInitError}`)
-    }
-    if (Date.now() >= deadline) throw new Error('local verifier initialization timed out')
-    await new Promise((resolve) => setTimeout(resolve, 10))
-  }
-  for (const name of ['maltVerifyAuthentication', 'maltDeriveCoordinate']) {
-    if (typeof globalThis[name] !== 'function') throw new Error(`local verifier did not register ${name}`)
-  }
-
-  if (globalThis.maltVerifierInitError) {
-    throw new Error(`local verifier initialization failed: ${globalThis.maltVerifierInitError}`)
   }
 }
 

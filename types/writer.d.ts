@@ -1,5 +1,6 @@
 export type MaltBackend = 'kzg' | 'ipa'
 export type IPAWriterProfile = 'direct' | 'compact' | 'fast'
+export type KzgPrecomputeMode = 'disabled' | 'background' | 'eager'
 export type IPAWriterPreference = 'auto' | IPAWriterProfile
 
 export interface BrowserWriterCapabilities {
@@ -16,13 +17,22 @@ export interface WriterStatus {
   readonly error?: string
   readonly phase?: string
   readonly elapsedMs?: number
+  readonly kzgPrecompute?: 'disabled' | 'loading' | 'ready' | 'fallback'
+  readonly precomputeError?: string
 }
 
 export interface BrowserMaltWriterOptions {
+  /** Writer asset directory relative to the document base. Defaults to ./writer/. */
   baseURL?: string | URL
   browserOrigin?: string
   navigator?: Pick<Navigator, 'hardwareConcurrency'> & { deviceMemory?: number }
   ipaPreference?: IPAWriterPreference
+  /** Optional Rust Writer module, resolved relative to the writer asset directory. */
+  wasmURL?: string | URL
+  /** Defaults to background for KZG. */
+  kzgPrecompute?: KzgPrecomputeMode
+  /** Optional table URL relative to the Writer directory. The WASM digest still applies. */
+  kzgPrecomputeURL?: string | URL
   beforeWorkerStart?: (target: { backend: MaltBackend; profile: string; signal: AbortSignal }) => void | Promise<void>
   onStatus?: (status: WriterStatus) => void
   importController?: (url: string) => Promise<unknown>
@@ -36,8 +46,7 @@ export declare function selectIPAWriterProfile(options?: {
 }): IPAWriterProfile
 export declare function browserWriterAssetURLs(baseURL?: string | URL, browserOrigin?: string): Readonly<{
   controller: string
-  wasm: Readonly<{ kzg: string; ipa: Readonly<Record<IPAWriterProfile, string>> }>
-  wasmExec: string
+  wasm: string
   worker: string
 }>
 

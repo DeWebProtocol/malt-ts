@@ -1,5 +1,6 @@
 export const defaultIPAWriterPreference = 'auto'
 
+const typedArrayName = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype), Symbol.toStringTag).get
 const backends = new Set(['kzg', 'ipa'])
 const ipaProfiles = new Set(['direct', 'compact', 'fast'])
 const ipaPreferences = new Set(['auto', ...ipaProfiles])
@@ -47,22 +48,14 @@ export function selectIPAWriterProfile({
   return capabilities.low ? 'direct' : 'compact'
 }
 
-export function browserWriterAssetURLs(baseURL, browserOrigin = globalThis.location?.origin) {
+export function browserWriterAssetURLs(baseURL, browserOrigin = globalThis.document?.baseURI || globalThis.location?.href) {
   const origin = String(browserOrigin || '').trim()
   if (!origin) throw new Error('browser origin is required for MALT writer assets')
-  const base = new URL(String(baseURL || '/writer/'), origin)
+  const base = new URL(String(baseURL || './writer/'), origin)
   if (!base.pathname.endsWith('/')) base.pathname += '/'
   return Object.freeze({
     controller: new URL('malt-writer-workers.mjs', base).toString(),
-    wasm: Object.freeze({
-      kzg: new URL('malt-writer-kzg.wasm', base).toString(),
-      ipa: Object.freeze({
-        direct: new URL('malt-writer-ipa-direct.wasm', base).toString(),
-        compact: new URL('malt-writer-ipa-compact.wasm', base).toString(),
-        fast: new URL('malt-writer-ipa-fast.wasm', base).toString()
-      })
-    }),
-    wasmExec: new URL('wasm_exec.js', base).toString(),
+    wasm: new URL('malt-writer.wasm', base).href,
     worker: new URL('malt-writer-worker.mjs', base).toString()
   })
 }
@@ -101,10 +94,12 @@ export class BrowserMaltWriterRouter {
   #assets
   #navigator
   #preference
+  #kzg
   #beforeWorkerStart
   #onStatus
   #active = null
   #loading = null
+  #runs = []
   #authenticationBackend = ''
   #authenticationRetained = false
   #authenticationPending = 0
@@ -117,14 +112,18 @@ export class BrowserMaltWriterRouter {
     ['ipa', Object.freeze({ backend: 'ipa', state: 'idle', profile: '' })]
   ])
 
-  constructor({ controller, assets, navigator: navigatorLike, ipaPreference, beforeWorkerStart, onStatus }) {
+  constructor({ controller, assets, navigator: navigatorLike, ipaPreference, wasmURL, kzgPrecompute, kzgPrecomputeURL, beforeWorkerStart, onStatus }) {
     if (typeof controller?.createMaltWriterWorker !== 'function') {
       throw new Error('MALT writer controller did not export createMaltWriterWorker')
     }
     this.#controller = controller
-    this.#assets = assets
     this.#navigator = navigatorLike
     this.#preference = ipaPreference
+    const mode = kzgPrecompute === undefined ? 'background' : kzgPrecompute
+    if (!['disabled', 'background', 'eager'].includes(mode)) throw new Error('invalid kzgPrecompute mode')
+    if (wasmURL !== undefined && !String(wasmURL).trim()) throw new Error('empty Writer WASM URL')
+    this.#assets = { ...assets, wasm: wasmURL === undefined ? assets.wasm : new URL(wasmURL, assets.controller).href }
+    this.#kzg = { mode, tableURL: mode === 'disabled' || kzgPrecomputeURL === undefined ? undefined : String(kzgPrecomputeURL) }
     this.#beforeWorkerStart = beforeWorkerStart
     this.#onStatus = onStatus
   }
@@ -219,9 +218,6 @@ export class BrowserMaltWriterRouter {
       const retired = this.#retireFatalActive(active)
       if (!retired && active.backend === backend) return active.runtime
     }
-    if (this.#authenticationBackend && this.#authenticationBackend !== backend) {
-      throw new Error(`cannot switch from ${this.#authenticationBackend} while its authentication session is active`)
-    }
     if (this.#loading?.backend === backend) return this.#loading.promise
     if (this.#loading) {
       throw new Error(`cannot load ${backend} while ${this.#loading.backend} writer initialization is active`)
@@ -230,6 +226,7 @@ export class BrowserMaltWriterRouter {
     const selectedProfile = backend === 'ipa'
       ? selectIPAWriterProfile({ preference: this.#preference, navigator: this.#navigator })
       : ''
+    const kzg = backend === 'kzg' && this.#kzg
     const profiles = backend === 'ipa' ? fallbackProfiles(selectedProfile) : ['']
     const startedAt = nowMilliseconds()
     const timing = (phase) => ({ phase, elapsedMs: Math.max(0, nowMilliseconds() - startedAt) })
@@ -285,8 +282,15 @@ export class BrowserMaltWriterRouter {
             return this.#controller.createMaltWriterWorker({
               backend,
               profile,
-              wasmURL: backend === 'kzg' ? this.#assets.wasm.kzg : this.#assets.wasm.ipa[profile],
-              wasmExecURL: this.#assets.wasmExec,
+              wasmURL: this.#assets.wasm,
+              ...(kzg ? {
+                kzgPrecompute: kzg.mode,
+                kzgPrecomputeURL: kzg.tableURL,
+                onPrecompute: detail => {
+                  if (this.#active?.runtime !== runtime || !runtime) return
+                  this.#setStatus(backend, 'ready', profile, undefined, { ...this.status(backend), ...detail })
+                }
+              } : {}),
               workerURL: this.#assets.worker,
               signal: abortController.signal,
               onPhase: ({ phase } = {}) => {
@@ -314,11 +318,18 @@ export class BrowserMaltWriterRouter {
           this.#setStatus(backend, 'loading', profile, undefined, timing('initializing-scheme'))
           await runtime.ready
           throwIfCancelled()
+          const detail = timing('ready')
+          if (kzg) {
+            const { kzgPrecompute, precomputeError } = runtime.status(backend)
+            if (!kzgPrecompute) throw new Error('controller does not support Rust KZG')
+            detail.kzgPrecompute = kzgPrecompute
+            if (precomputeError) detail.precomputeError = precomputeError
+          }
           const active = { backend, profile, runtime }
           this.#active = active
           this.#observeFatal(active)
           loading.runtime = null
-          this.#setStatus(backend, 'ready', profile, undefined, timing('ready'))
+          this.#setStatus(backend, 'ready', profile, undefined, detail)
           return runtime
         } catch (error) {
           const cancelled = this.#terminated || abortController.signal.aborted
@@ -345,10 +356,63 @@ export class BrowserMaltWriterRouter {
     }
   }
 
-  async whenReady(backend) { return this.#start(requireBackend(backend)) }
+  // Reserve the Worker before the first await. Consecutive calls for the
+  // same backend may overlap, but a switch waits for the whole group.
+  async #withBackend(backend, operation, authentication = false) {
+    requireBackend(backend)
+    if (this.#terminated) throw new Error('MALT writer router is terminated')
+    if (this.#active) this.#retireFatalActive(this.#active)
+    if (this.#authenticationBackend && this.#authenticationBackend !== backend) {
+      throw new Error(`cannot switch from ${this.#authenticationBackend} while its authentication session is active`)
+    }
+    // Reserve only against later submissions. Earlier groups already have
+    // permission to switch, even if the new session is waiting behind them.
+    const epoch = this.#authenticationEpoch
+    if (authentication) {
+      this.#authenticationBackend = backend
+      this.#authenticationPending++
+    }
+    let run = this.#runs.at(-1)
+    if (run?.backend !== backend) {
+      run = { backend, count: 0 }
+      if (this.#runs.length) run.wait = new Promise(resolve => { run.resume = resolve })
+      this.#runs.push(run)
+    }
+    run.count++
+    try {
+      if (run.wait) await run.wait
+      if (run.cancelled) throw new Error(`${backend} writer request was cancelled`)
+      run.wait = null
+      return await operation(epoch)
+    } finally {
+      if (authentication) {
+        this.#authenticationPending--
+        if (!this.#authenticationPending && !this.#authenticationRetained) this.#authenticationBackend = ''
+      }
+      if (--run.count === 0 && this.#runs[0] === run) {
+        this.#runs.shift()
+        this.#runs[0]?.resume()
+      }
+    }
+  }
 
-  async #call(backend, method, args, current) {
-    const selected = requireBackend(backend)
+  #cancelQueued(backend) {
+    this.#runs = this.#runs.filter(run => {
+      if (!run.wait || (backend && run.backend !== backend)) return true
+      run.cancelled = true
+      run.resume()
+      return false
+    })
+    this.#runs[0]?.resume?.()
+  }
+
+  whenReady(backend) { return this.#withBackend(backend, () => this.#start(backend)) }
+
+  #call(backend, method, args) {
+    return this.#withBackend(backend, () => this.#invoke(backend, method, args))
+  }
+
+  async #invoke(selected, method, args, current) {
     const runtime = await this.#start(selected)
     if (current && !current(runtime)) throw new Error('authentication Worker session was lost')
     try {
@@ -381,17 +445,12 @@ export class BrowserMaltWriterRouter {
     if (this.#authenticationPending === 0) this.#authenticationBackend = ''
   }
 
-  async #callAuthentication(backend, method, args, creates = false, closes = false) {
-    const selected = requireBackend(backend)
-    if (this.#active) this.#retireFatalActive(this.#active)
-    if (this.#authenticationBackend && this.#authenticationBackend !== selected) {
-      throw new Error(`cannot switch from ${this.#authenticationBackend} while its authentication session is active`)
-    }
-    // Reserve the backend before awaiting startup or an earlier operation. A
-    // concurrent backend request must not terminate the Worker owning handles.
-    this.#authenticationBackend = selected
-    this.#authenticationPending++
-    const epoch = this.#authenticationEpoch
+  #callAuthentication(backend, method, args, creates = false, closes = false) {
+    return this.#withBackend(backend, epoch =>
+      this.#queueAuthentication(epoch, backend, method, args, creates, closes), true)
+  }
+
+  #queueAuthentication(epoch, selected, method, args, creates, closes) {
     const task = this.#authenticationQueue.then(async () => {
       if (epoch !== this.#authenticationEpoch || this.#terminated) {
         throw new Error('authentication request was cancelled')
@@ -403,7 +462,7 @@ export class BrowserMaltWriterRouter {
       let token, ownedHandle
       const forwarded = [...args]
       if (!creates && !closes) {
-        if (!(args[0] instanceof Uint8Array) || args[0].byteLength > 128) {
+        if (typedArrayName.call(args[0]) !== 'Uint8Array' || args[0].byteLength > 128) {
           throw new Error('authentication handle must be bounded UTF-8 Uint8Array bytes')
         }
         token = new TextDecoder('utf-8', { fatal: true }).decode(args[0])
@@ -413,7 +472,7 @@ export class BrowserMaltWriterRouter {
         }
         forwarded[0] = new TextEncoder().encode(ownedHandle.id)
       }
-      const result = await this.#call(selected, method, forwarded, runtime =>
+      const result = await this.#invoke(selected, method, forwarded, runtime =>
         epoch === this.#authenticationEpoch && (!ownedHandle || ownedHandle.runtime === runtime)
       )
       if (epoch !== this.#authenticationEpoch || this.#terminated || this.#active?.backend !== selected) {
@@ -439,12 +498,7 @@ export class BrowserMaltWriterRouter {
       return result
     })
     this.#authenticationQueue = task.then(() => undefined, () => undefined)
-    try {
-      return await task
-    } finally {
-      this.#authenticationPending--
-      if (this.#authenticationPending === 0 && !this.#authenticationRetained) this.#authenticationBackend = ''
-    }
+    return task
   }
 
   createAuthentication(backend, stateJSON) {
@@ -468,6 +522,7 @@ export class BrowserMaltWriterRouter {
 
   terminateBackend(backend) {
     const selected = requireBackend(backend)
+    this.#cancelQueued(selected)
     if (this.#loading?.backend === selected) {
       this.#loading.abortController.abort(new Error(`${selected} writer initialization was cancelled`))
       this.#loading.runtime?.terminate?.()
@@ -484,6 +539,7 @@ export class BrowserMaltWriterRouter {
   terminate() {
     if (this.#terminated) return
     this.#terminated = true
+    this.#cancelQueued()
     this.#loading?.abortController.abort(new Error('MALT writer router was terminated during initialization'))
     this.#loading?.runtime?.terminate?.()
     if (this.#loading) this.#loading.runtime = null
@@ -496,10 +552,13 @@ export class BrowserMaltWriterRouter {
 }
 
 export async function createBrowserMaltWriter({
-  baseURL = '/writer/',
+  baseURL = './writer/',
   browserOrigin,
   navigator: navigatorLike = globalThis.navigator,
   ipaPreference = defaultIPAWriterPreference,
+  wasmURL,
+  kzgPrecompute,
+  kzgPrecomputeURL,
   beforeWorkerStart,
   onStatus,
   importController = (url) => import(/* @vite-ignore */ url)
@@ -512,6 +571,9 @@ export async function createBrowserMaltWriter({
     assets,
     navigator: navigatorLike,
     ipaPreference,
+    wasmURL,
+    kzgPrecompute,
+    kzgPrecomputeURL,
     beforeWorkerStart,
     onStatus
   })

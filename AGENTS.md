@@ -6,9 +6,10 @@ This repository owns the stable TypeScript/JavaScript distribution of MALT:
 public client modules, type declarations, Worker lifecycle, reproducible browser
 WASM packaging, npm documentation, and bundler integration.
 
-This is the sole owner of Go/WASM entrypoints, compilation, browser conformance
-runners, and WASM release archives. Core provides the Go SDK and portable test
-vectors; do not depend on Core-owned WASM commands, scripts, or release assets.
+This repository owns browser compilation, conformance runners and WASM
+release archives. `DeWebProtocol/malt-core-rust` provides the Rust SDK,
+malt-host ABI and portable vectors. Build the exact published source with
+the locked Rust toolchain. Keep browser runtime selection and distribution here.
 
 Also follow the workspace guide at `../AGENTS.md` when this checkout is part of
 the combined MALT workspace.
@@ -21,7 +22,7 @@ the combined MALT workspace.
 - Build distributable assets only from the exact published Core release
   recorded in `malt-core.lock.json`. Never resolve `main`, `HEAD`, `latest`,
   a branch, or a floating module version for a release build.
-- Keep the raw Go/WASM global ABI internal. The supported consumer contract is
+- Keep the raw Rust/WASM ABI internal. The supported consumer contract is
   the package export surface and its TypeScript declarations.
 - Keep generic Bucket sessions, data provider clients, KMS adapters and their
   public types here. The authenticated host supplies app identity and grants.
@@ -59,9 +60,9 @@ the combined MALT workspace.
 - Run `npm test`, `npm run typecheck`, and `npm run check:assets` for package
   changes.
 - Run `make audit-core-release` when changing or validating the Core lock; it
-  must verify the exact remote tag, Go module checksums, and a published
-  non-draft GitHub Release. Core is a source dependency, not a WASM publisher.
-- Run `make test-wasm` for Go/WASM ABI or asset changes. On the shared 8-CPU
+  must verify the exact remote tag and a published
+  non-draft GitHub Release. Verify Cargo.lock and asset hashes in the build. Core is a source dependency, not a WASM publisher.
+- Run `make test-wasm` for Rust/WASM ABI or asset changes. On the shared 8-CPU
   host, use the workspace resource-limited transient scope for this heavy
   workload.
 - Verify `npm pack --dry-run` before publishing. Publishing an npm version,

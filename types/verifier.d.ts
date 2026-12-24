@@ -16,7 +16,6 @@ export interface BrowserVerifierProvider {
 export interface VerifierLease {}
 
 export interface VerifierLoadOptions {
-  runtimeURL?: string | URL
   wasmURL?: string | URL
   signal?: AbortSignal
   beforeWorkerStart?: () => void | Promise<void>
@@ -27,13 +26,11 @@ export interface VerifierLoadOptions {
 export interface LocalVerificationOptions {
   request: JSONRecord
   result: JSONRecord
-  runtimeURL?: string | URL
   wasmURL?: string | URL
   signal?: AbortSignal
   provider?: BrowserVerifierProvider
 }
 
-export declare const defaultVerifierRuntimeURL: string
 export declare const defaultVerifierWASMURL: string
 
 export declare function createBrowserVerifierLease(): VerifierLease

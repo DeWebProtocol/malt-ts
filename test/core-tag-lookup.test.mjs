@@ -166,7 +166,7 @@ it('stops after three canonical tag lookup failures and preserves the error', ()
   try {
     const retry = retryEnvironment(root, failingGit)
     expect(() => resolveTag(
-      ['https://github.com/DeWebProtocol/malt-core.git', moduleVersion],
+      ['https://github.com/DeWebProtocol/malt-core-rust.git', moduleVersion],
       { encoding: 'utf8', env: retry.environment, stdio: 'pipe' }
     )).toThrow(/simulated permanent TLS failure/)
     expect(readFileSync(retry.attempts, 'utf8')).toBe('3\n')

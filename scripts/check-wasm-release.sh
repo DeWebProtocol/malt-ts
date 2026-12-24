@@ -19,15 +19,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-go_directive="$(awk '$1 == "go" { print $2; exit }' "${repo_root}/go.mod")"
-if [[ ! "${go_directive}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-	printf 'go.mod must pin an exact release toolchain version\n' >&2
-	exit 1
-fi
-expected_go_version="go${go_directive}"
-pin="$("${repo_root}/scripts/resolve-core.sh")"
-IFS=$'\t' read -r _ _ core_module_dir _ _ <<<"${pin}"
-expected_authentication_corpus_sha256="$(sha256sum "${core_module_dir}/conformance/authentication-v1.json" | awk '{print $1}')"
+expected_authentication_corpus_sha256="$(node -p "require(process.argv[1]).corpus_sha256" "$repo_root/malt-core.lock.json")"
 expected_commit="$(git -C "${repo_root}" rev-parse HEAD)"
 expected_epoch="$(git -C "${repo_root}" show -s --format=%ct HEAD)"
 expected_build_inputs="$("${repo_root}/scripts/build-wasm.sh" --print-source-digest)"
@@ -69,7 +61,6 @@ fi
 
 release_fields="$(REPO_ROOT="${repo_root}" EXPECTED_COMMIT="${expected_commit}" EXPECTED_EPOCH="${expected_epoch}" \
 EXPECTED_BUILD_INPUTS="${expected_build_inputs}" MANIFEST_PATH="${manifest_path}" RELEASE_DIR="${release_dir}" \
-EXPECTED_GO_VERSION="${expected_go_version}" \
 AUTHENTICATION_CORPUS_SHA256="${expected_authentication_corpus_sha256}" node -e '
 	const fs = require("node:fs")
 	const path = require("node:path")
@@ -78,18 +69,16 @@ AUTHENTICATION_CORPUS_SHA256="${expected_authentication_corpus_sha256}" node -e 
 	const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"))
 	const lock = JSON.parse(fs.readFileSync(path.join(process.env.REPO_ROOT, "malt-core.lock.json"), "utf8"))
 	const pkg = JSON.parse(fs.readFileSync(path.join(process.env.REPO_ROOT, "package.json"), "utf8"))
-	const expectedCore = Object.fromEntries(["module_path", "module_version", "source_repository", "source_commit", "module_sum", "go_mod_sum"].map(key => [key, lock[key]]))
+	const expectedCore = lock
 	const hex40 = /^[0-9a-f]{40}$/
 	const hex64 = /^[0-9a-f]{64}$/
 	const version = /^v[0-9]+\.[0-9]+\.[0-9]+(?:[.-][0-9A-Za-z.-]+)?$/
-	const expectedCodegen = {CGO_ENABLED: "0", GOEXPERIMENT: "none", GOWASM: "", GOFIPS140: "off"}
 	const expectedCorpora = {
 		authentication: {schema: "malt.conformance.authentication/1", sha256: process.env.AUTHENTICATION_CORPUS_SHA256},
 	}
-	const toolchain = /^go version (go[0-9]+\.[0-9]+\.[0-9]+) ([a-z0-9]+)\/([a-z0-9]+)$/.exec(manifest.go_toolchain || "")
 	if (manifest.schema !== "malt.ts-wasm-release/v1" ||
 		manifest.source_repository !== "https://github.com/DeWebProtocol/malt-ts.git" ||
-		manifest.source_module !== "github.com/dewebprotocol/malt-ts" ||
+		manifest.source_package !== "@dewebprotocol/malt" ||
 		!version.test(manifest.source_version || "") ||
 		!hex40.test(manifest.source_commit || "") ||
 		manifest.source_commit !== process.env.EXPECTED_COMMIT ||
@@ -98,15 +87,13 @@ AUTHENTICATION_CORPUS_SHA256="${expected_authentication_corpus_sha256}" node -e 
 		JSON.stringify(manifest.core) !== JSON.stringify(expectedCore) ||
 		!Number.isSafeInteger(manifest.source_epoch) || manifest.source_epoch <= 0 ||
 		manifest.source_epoch !== Number(process.env.EXPECTED_EPOCH) ||
-		manifest.target !== "js/wasm" ||
+		manifest.target !== "wasm32-unknown-unknown" ||
 		manifest.archive_format !== "ustar+gzip" ||
 		JSON.stringify(manifest.conformance_corpora) !== JSON.stringify(expectedCorpora) ||
-		manifest.go_version !== process.env.EXPECTED_GO_VERSION ||
-		!toolchain || toolchain[1] !== manifest.go_version ||
-		JSON.stringify(manifest.codegen_environment) !== JSON.stringify(expectedCodegen)) {
+		manifest.abi !== 1 || JSON.stringify(manifest.features) !== JSON.stringify(["wasm-kzg-precompute"])) {
 		throw new Error("invalid WASM release provenance")
 	}
-	const values = [manifest.source_version, manifest.source_commit, manifest.source_epoch, manifest.go_version, manifest.go_toolchain]
+	const values = [manifest.source_version, manifest.source_commit, manifest.source_epoch]
 	for (const kind of ["verifier", "writer"]) {
 		const component = manifest.components?.[kind]
 		if (!component || !hex64.test(component.asset_set_sha256 || "") ||
@@ -123,7 +110,7 @@ AUTHENTICATION_CORPUS_SHA256="${expected_authentication_corpus_sha256}" node -e 
 	}
 	process.stdout.write(values.join("\t"))
 ')"
-IFS=$'\t' read -r release_version source_commit source_epoch go_version go_toolchain \
+IFS=$'\t' read -r release_version source_commit source_epoch \
 	verifier_archive verifier_digest verifier_archive_sha256 \
 	writer_archive writer_digest writer_archive_sha256 <<<"${release_fields}"
 
@@ -172,11 +159,11 @@ validate_archive() {
 }
 
 validate_archive "${release_dir}/${verifier_archive}" "verifier/${verifier_digest}" "${source_epoch}" \
-	PROVENANCE.json SHA256SUMS malt-verifier.wasm wasm_exec.js
+	PROVENANCE.json SHA256SUMS malt-verifier.wasm
 validate_archive "${release_dir}/${writer_archive}" "writer/${writer_digest}" "${source_epoch}" \
 	PROVENANCE.json SHA256SUMS \
-	malt-writer-ipa-compact.wasm malt-writer-ipa-direct.wasm malt-writer-ipa-fast.wasm \
-	malt-writer-kzg.wasm malt-writer-worker.mjs malt-writer-workers.mjs wasm_exec.js
+	"kzg-precomputed.$(node -p "require(process.argv[1]).table_sha256" "$repo_root/malt-core.lock.json").bin" \
+	malt-host.mjs malt-writer-worker.mjs malt-writer-workers.mjs malt-writer.wasm
 tar -xzf "${release_dir}/${verifier_archive}" -C "${temporary}"
 tar -xzf "${release_dir}/${writer_archive}" -C "${temporary}"
 verifier_root="${temporary}/verifier/${verifier_digest}"
@@ -184,7 +171,7 @@ writer_root="${temporary}/writer/${writer_digest}"
 [[ "$(sha256sum "${verifier_root}/SHA256SUMS" | awk '{print $1}')" == "${verifier_digest}" ]]
 [[ "$(sha256sum "${writer_root}/SHA256SUMS" | awk '{print $1}')" == "${writer_digest}" ]]
 
-# Reuse the package gates: exact ABI, parameter fingerprint, Core module/tag
+# Reuse the package gates: exact ABI, parameter fingerprint, Rust Core
 # provenance, wrapper source digest, file sets, and every payload checksum.
 "${repo_root}/scripts/check-verifier.sh" "${verifier_root}"
 "${repo_root}/scripts/check-writer.sh" "${writer_root}"
@@ -194,7 +181,7 @@ MANIFEST_PATH="${manifest_path}" VERIFIER_ROOT="${verifier_root}" WRITER_ROOT="$
  const manifest = JSON.parse(fs.readFileSync(process.env.MANIFEST_PATH, "utf8"))
  for (const root of [process.env.VERIFIER_ROOT, process.env.WRITER_ROOT]) {
   const provenance = JSON.parse(fs.readFileSync(path.join(root, "PROVENANCE.json"), "utf8"))
-  for (const key of ["go_version", "go_toolchain", "build_inputs_sha256", "core", "codegen_environment"]) {
+  for (const key of ["features", "target", "abi", "build_inputs_sha256", "core"]) {
    if (JSON.stringify(provenance[key]) !== JSON.stringify(manifest[key])) throw new Error(`WASM release ${key} differs from its component`)
   }
  }

@@ -13,13 +13,12 @@ The shared key management code ships with [Apache-2.0](./LICENSE-APACHE).
 
 ## Version and Core release
 
-The package asset binding is `0.0.9-rc.7`, built against the published
-`malt-core v0.0.13` release at commit
-`913a2022849ba492cae89520f0349737875a3a6d`.
-[`malt-core.lock.json`](./malt-core.lock.json) binds that tag, commit, Go module
-checksums. The `malt.ts-core-lock/v2` lock binds Core source only; Core WASM
-assets are not required. This repository exclusively owns WASM entrypoints,
-compilation, integration runners, Worker lifecycle, and distribution.
+The browser package uses [malt-core-rust v0.0.1](https://github.com/DeWebProtocol/malt-core-rust/releases/tag/v0.0.1)
+for KZG and IPA writing, coordinate derivation and proof verification.
+[`malt-core.lock.json`](./malt-core.lock.json) records the exact source commit,
+Rust toolchain and SHA-256 digests of Cargo.lock, the conformance corpus,
+the compiled module and the KZG precomputation table. The package contains
+the complete runtime. Applications need neither Rust nor Go installed.
 
 Release builds must never resolve a mutable Core branch or `latest` alias. A
 new Core release is adopted through a lock-file change and conformance run
@@ -211,8 +210,7 @@ import {
 const lease = createBrowserVerifierLease()
 const verifier = await loadBrowserVerifier({
   lease,
-  runtimeURL: '/verifier/<asset-set>/wasm_exec.js',
-  wasmURL: '/verifier/<asset-set>/malt-verifier.wasm'
+  wasmURL: './verifier/<asset-set>/malt-verifier.wasm'
 })
 
 const checked = await verifyAuthenticationLocally({ request, result, provider: verifier })
@@ -220,13 +218,67 @@ if (!checked.valid) throw new Error(checked.error || 'MALT verification failed')
 releaseBrowserVerifier(lease)
 
 const writer = await createBrowserMaltWriter({
-  baseURL: '/writer/<asset-set>/'
+  baseURL: './writer/<asset-set>/'
 })
 ```
 
 All Gateway results remain untrusted until verified against a root and query
 selected by the caller. Writer results are candidates; this package does not
 publish or promote trusted roots.
+
+### Rust WASM workers
+
+The verifier and writer each load their own instance of the same Rust
+module. The Writer selects the commitment backend when creating a context.
+Keep the complete contents of each asset directory together. Remove any
+`wasm_exec.js` imports and `runtimeURL` settings when upgrading. The
+`browserWriterAssetURLs().wasm` property now holds a single URL. Use
+`wasmURL` only to override the packaged module with a trusted matching build.
+
+Writer and verifier directories default to `./writer/` and `./verifier/`
+relative to the document base, including an HTML base element. A supplied
+`browserOrigin` overrides the document base for the Writer. An explicit
+root-relative or absolute URL remains supported. Resolve Rust WASM and
+custom table URLs relative to the Writer asset directory.
+
+```ts
+const writer = await createBrowserMaltWriter({
+  baseURL: './writer/',
+  kzgPrecompute: 'background',
+  onStatus(status) {
+    if (status.kzgPrecompute === 'fallback') console.warn(status.precomputeError)
+  }
+})
+await writer.whenReady('kzg')
+```
+
+| Mode | Behavior |
+| --- | --- |
+| `background` (Rust default) | Start in Direct and download the table in the same Worker. |
+| `eager` | Wait for installation or fallback before reporting ready. |
+| `disabled` | Use Direct without requesting the table. |
+
+The default table filename is `kzg-precomputed.<sha256>.bin`. The Worker
+looks next to the Rust module, or in the configured Writer directory for a
+Blob or data URL. The builder writes the module and table together. A
+redirect of the Worker script does not change the configured directory.
+To host the table independently set `kzgPrecomputeURL`, for
+example `'../tables/kzg.bin'`. Disabled mode skips all table resolution.
+Invalid table URLs follow the same fallback path as a failed request.
+Serve the 7.875 MiB content-addressed file with `Cache-Control: public, max-age=31536000, immutable`.
+The digest comes from the module. Installation checks the decoded length
+and SHA-256 before subsequent operations can use the table. Copying and
+checking the table briefly occupies the Worker. Existing handles remain
+valid. A failed download (including a 120-second timeout) or a rejected
+table leaves Direct available. Inspect `writer.status('kzg').kzgPrecompute`
+for `loading`, `ready`, `disabled` or `fallback`. Terminate the Worker to release
+its memory. A cache hit still requires installation in each new instance.
+
+IPA accepts `ipaPreference` values `auto`, `direct`, `compact` and `fast`.
+Direct requires no table. Compact constructs an 8 MiB table in the Worker.
+Fast constructs a 222.75 MiB table plus temporary buffers and can take
+several seconds to start. The router uses coarse device hints and falls
+back within IPA. Inspect `writer.status('ipa').profile` for the selection.
 
 ### Shared verification pool
 
@@ -276,7 +328,7 @@ npm run typecheck
 npm run check:assets
 ```
 
-For a Core release or Go/WASM ABI update, run the resource-limited workspace
+For a Core release or Rust/WASM ABI update, run the resource-limited workspace
 equivalent of:
 
 ```bash
@@ -341,9 +393,14 @@ await writer.closeAuthentication('kzg')
 ```
 
 Discard, close and Worker termination invalidate the associated handles.
-Pending operations reserve their backend, and retained state prevents backend
-switches until explicitly closed. Fatal runtime loss retires the Worker and
+Consecutive operations on one backend can run concurrently. Backend switches
+are queued in submission order and wait for all earlier calls. A retained session
+rejects switches until explicitly closed. Fatal runtime loss retires the Worker and
 cancels pending operations; a subsequent request creates a new generation.
+
+The router copies only the requested byte range of a subarray. Inputs must
+fit a wasm32 slice and available memory. Bound local work in the host and
+check the destination service's request policy before uploading a batch.
 
 ### Materialization batches and receipts
 
@@ -365,28 +422,24 @@ The current source removes Map/List, Resolve/Read, client-root, update-view and
 session snapshot compatibility APIs. Worker readiness requires the complete
 current ABI. There are no forwarding aliases or optional old-runtime exports.
 
-The `malt-core.lock.json` and packaged binary assets identify the published
-Core `v0.0.13` release. Its current host and batch APIs are bound to the
-exact release tag, source commit, and module checksums.
-Source integration checks remain separate from this published release binding.
-
-Validate both source checkouts under the workspace CPU scope:
+Install the compiler selected by the lock and its WASM target. Use these
+commands to test a trusted checkout outside the release build.
 
 ```bash
-./scripts/test-core-source.sh /absolute/path/to/core-checkout /tmp/malt-ts-source-wasm
+rustup toolchain install 1.92.0 --profile minimal --target wasm32-unknown-unknown
+./scripts/test-core-source.sh ../malt-core-rust /tmp/malt-ts-source-wasm
+node scripts/test-rust-kzg.mjs assets/writer
 ```
 
-The output directory must be new and empty. The script creates a temporary
-Go workspace, builds outside `assets/`, checks backend isolation, runs typed
-Core conformance and retained-writer/batch tests for all committer profiles,
-and exercises the real browser router against a Worker. These are development
-artifacts, separate from a package release. `make test-wasm` applies the same
-current contracts to the exact release selected by the lock.
+The first test builds a development-only module in a new directory and
+checks the source corpus and all Writer profiles. The second uses the
+packaged assets in Chromium. Set `CHROME` and `CHROME_PROFILE_ROOT` to
+override the executable and temporary profile directory.
 
 ### WASM ownership and archives
 
-Core provides the Go SDK, cryptographic parameter metadata, and portable
-`conformance/authentication-v1.json` corpus. All JavaScript/WASM runners live
+Core provides the Rust host, cryptographic parameter metadata, and portable
+`tests/vectors/authentication-v1.json` corpus. All JavaScript/WASM runners live
 in this repository; tests never execute a Core-owned browser build or runner.
 `make test-wasm` tests the pinned published Core release. For a proposed Core
 source change, use the explicit non-release `scripts/test-core-source.sh`.
@@ -397,9 +450,8 @@ manifest uses `malt.ts-wasm-release/v1`, identifies this package and source
 commit, and separately binds the exact Core dependency and corpus digest.
 See [WASM release assets](docs/wasm-release-assets.md).
 
-`maltCoreRelease` exposes the Core version, commit, `moduleSum`, and `goModSum`.
-The former Core WASM manifest/asset-set properties are removed. Consumers use
-this package's asset checksums and build provenance for the WASM it distributes.
+`maltCoreRelease` exposes the Core version, commit, `cargoLockSha256`,
+`wasmSha256` and `tableSha256`.
 
 The package uses root-only List metadata: `count` plus an optional
 opaque `payload_cid`. A List can contain empty cells below its authenticated

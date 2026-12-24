@@ -19,6 +19,14 @@ const lease = createBrowserVerifierLease()
 void loadBrowserVerifier({ lease }).then(() => releaseBrowserVerifier(lease))
 void verifyAuthenticationLocally({ request: { profile: 'malt.authentication/5', root: 'root', operation: 'resolve', steps: [] }, result: {} })
 void createBrowserMaltWriter({ ipaPreference: 'auto' })
+void createBrowserMaltWriter({
+  wasmURL: './malt-writer.wasm',
+  kzgPrecomputeURL: '../tables/kzg.bin',
+  kzgPrecompute: 'background',
+  onStatus(status) {
+    if (status.kzgPrecompute === 'fallback') void status.precomputeError
+  }
+})
 
 void createBrowserMaltWriter({}).then(async writer => {
   const encoded = new TextEncoder().encode('{}')

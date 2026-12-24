@@ -8,11 +8,11 @@ import { validateWasmRebuild } from '../scripts/check-wasm-rebuild.mjs'
 const temporary = []
 afterEach(() => temporary.splice(0).forEach((directory) => fs.rmSync(directory, { recursive: true, force: true })))
 
-function writeSet(directory, host, changes = {}) {
+function writeSet(directory, changes = {}) {
   fs.mkdirSync(directory, { recursive: true })
   const provenance = {
-    go_version: 'go1.26.8', go_toolchain: `go version go1.26.8 ${host}`,
-    target: 'js/wasm', core: { module_version: 'v0.0.12' }, ...changes
+    rust_version: '1.92.0',
+    target: 'wasm32-unknown-unknown', core: { version: 'v0.0.1' }, ...changes
   }
   fs.writeFileSync(path.join(directory, 'PROVENANCE.json'), JSON.stringify(provenance))
   fs.writeFileSync(path.join(directory, 'module.wasm'), 'wasm fixture')
@@ -31,13 +31,13 @@ function fixture() {
   temporary.push(root)
   const roots = ['published', 'rebuilt'].map((name) => path.join(root, name))
   for (const kind of ['verifier', 'writer']) {
-    writeSet(path.join(roots[0], kind), 'windows/amd64')
-    writeSet(path.join(roots[1], kind), 'linux/amd64')
+    writeSet(path.join(roots[0], kind))
+    writeSet(path.join(roots[1], kind))
   }
   return roots
 }
 
-it('accepts a different build host with identical payload and portable metadata', () => {
+it('accepts an exact rebuild including its metadata', () => {
   expect(() => validateWasmRebuild(...fixture())).not.toThrow()
 })
 
@@ -60,12 +60,12 @@ it('rejects stale checksums and incomplete checksum coverage', () => {
 })
 
 it.each([
-  { core: { module_version: 'v0.0.11-rc.2' } },
+  { core: { version: 'v0.0.2' } },
   { target: 'linux/amd64' },
-  { go_version: 'go1.26.9', go_toolchain: 'go version go1.26.9 linux/amd64' },
-  { go_toolchain: 'go version go1.26.9 linux/amd64' }
+  { rust_version: '1.92.1' },
+  { features: [] }
 ])('rejects changed or inconsistent provenance %j', (changes) => {
   const roots = fixture()
-  writeSet(path.join(roots[1], 'verifier'), 'linux/amd64', changes)
+  writeSet(path.join(roots[1], 'verifier'), changes)
   expect(() => validateWasmRebuild(...roots)).toThrow()
 })

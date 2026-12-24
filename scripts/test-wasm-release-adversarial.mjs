@@ -200,8 +200,8 @@ try {
     }
   }
   for (const [name, mutate] of [
-    ['Core commit', value => { value.core.source_commit = '0'.repeat(40) }],
-    ['Core checksum', value => { value.core.module_sum = 'h1:YWJj' }],
+    ['Core commit', value => { value.core.source_commit = '0'.repeat(64) }],
+    ['Core checksum', value => { value.core.wasm_sha256 = '0'.repeat(64) }],
     ['SDK commit', value => { value.source_commit = '0'.repeat(40) }],
     ['SDK build inputs', value => { value.build_inputs_sha256 = '0'.repeat(64) }],
     ['source epoch', value => { value.source_epoch++ }],

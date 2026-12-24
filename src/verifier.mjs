@@ -2,8 +2,7 @@ import { VerificationPool } from './verification-pool.mjs'
 
 const verificationPool = new VerificationPool()
 export const authenticationPathVerifierProfile = "malt.authentication/5"
-export const defaultVerifierRuntimeURL = '/verifier/wasm_exec.js'
-export const defaultVerifierWASMURL = '/verifier/malt-verifier.wasm'
+export const defaultVerifierWASMURL = './verifier/malt-verifier.wasm'
 
 const providerEntries = new Map()
 const providerLeaseEntries = new WeakMap()
@@ -19,7 +18,6 @@ export function createBrowserVerifierLease() {
 // exact provider generation. Calls without a lease retain process-lifetime
 // cache semantics for the standalone verification helpers.
 export async function loadBrowserVerifier({
-  runtimeURL = defaultVerifierRuntimeURL,
   wasmURL = defaultVerifierWASMURL,
   signal,
   beforeWorkerStart,
@@ -44,14 +42,12 @@ export async function loadBrowserVerifier({
       ? beforeWorkerStart
       : null
   const key = [
-    absoluteURL(runtimeURL),
     absoluteURL(wasmURL),
     workerStartHookKey(hook),
     selectedChannel
   ].join('\n')
   if (!providerEntries.has(key)) {
     const provider = new BrowserVerifierProvider({
-      runtimeURL: absoluteURL(runtimeURL),
       wasmURL: absoluteURL(wasmURL),
       beforeWorkerStart: hook,
       channel: selectedChannel
@@ -112,10 +108,10 @@ function workerStartHookKey(hook) {
   return String(workerStartHookIDs.get(hook))
 }
 
-async function verifyLocally({ kind, profile, value, runtimeURL, wasmURL, signal, provider }) {
+async function verifyLocally({ kind, profile, value, wasmURL, signal, provider }) {
   try {
     throwIfAborted(signal)
-    const verifier = provider ?? (await loadBrowserVerifier({ runtimeURL, wasmURL, signal }))
+    const verifier = provider ?? (await loadBrowserVerifier({ wasmURL, signal }))
     const fn = typeof verifier === 'function' ? verifier : verifier?.[kind]
     if (typeof fn !== 'function') {
       throw new Error(`local verifier does not provide ${kind}`)
@@ -151,8 +147,7 @@ class WorkerStartGuardError extends Error {
 }
 
 class BrowserVerifierProvider {
-  constructor({ runtimeURL, wasmURL, beforeWorkerStart, channel }) {
-    this.runtimeURL = runtimeURL
+  constructor({ wasmURL, beforeWorkerStart, channel }) {
     this.wasmURL = wasmURL
     this.beforeWorkerStart = beforeWorkerStart
     this.channel = channel
@@ -214,7 +209,6 @@ class BrowserVerifierProvider {
       worker = new VerifierWorkerClient({
         backend: slot.backend,
         channel: this.channel,
-        runtimeURL: this.runtimeURL,
         wasmURL: this.wasmURL,
         wasmModule: this.wasmModule,
         timeoutMs: slot.timeoutMs,
@@ -293,7 +287,7 @@ class BrowserVerifierProvider {
 }
 
 class VerifierWorkerClient {
-  constructor({ backend, channel, runtimeURL, wasmURL, wasmModule, timeoutMs, onFailure }) {
+  constructor({ backend, channel, wasmURL, wasmModule, timeoutMs, onFailure }) {
     this.backend = backend
     this.nextID = 1
     this.pending = null
@@ -320,7 +314,7 @@ class VerifierWorkerClient {
     this.worker.onmessageerror = () => {
       this.fail(new Error(`${backend} local verifier worker returned an unreadable message`))
     }
-    const initialization = { type: 'init', backend, runtimeURL }
+    const initialization = { type: 'init', backend }
     try {
       this.worker.postMessage({ ...initialization, wasmURL, wasmModule })
     } catch (err) {
@@ -424,7 +418,7 @@ function invalidResult(profile, err) {
 }
 
 function absoluteURL(raw) {
-  return new URL(raw, globalThis.location?.href || 'http://localhost/').toString()
+  return new URL(raw, globalThis.document?.baseURI || globalThis.location?.href || 'http://localhost/').toString()
 }
 
 function throwIfAborted(signal) {
@@ -473,13 +467,12 @@ export function createAuthenticationVerification({ request, result }) {
   return structuredClone({ request, result })
 }
 
-export async function verifyAuthenticationLocally({ request, result,
-  runtimeURL = defaultVerifierRuntimeURL, wasmURL = defaultVerifierWASMURL,
+export async function verifyAuthenticationLocally({ request, result, wasmURL = defaultVerifierWASMURL,
   signal, provider }) {
   try {
     return await verifyLocally({ kind: 'authentication', profile: request.profile,
       value: createAuthenticationVerification({ request, result }),
-      runtimeURL, wasmURL, signal, provider })
+      wasmURL, signal, provider })
   } catch (error) {
     return invalidResult(request?.profile || authenticationPathVerifierProfile, error)
   }
