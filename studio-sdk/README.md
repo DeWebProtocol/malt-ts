@@ -28,6 +28,24 @@ button.onclick = async () => {
 ```
 
 The first host snapshot resolves `studio.ready`. Call `stop()` on unmount.
+Use `query` to combine paths and subtrees in one verified application snapshot.
+
+```js
+const snapshot = await studio.ready
+const { root, items } = await studio.data.query({
+  root: snapshot.root,
+  paths: ['lists.json'],
+  subtrees: [{ prefix: 'tasks/', depth: 0 }]
+})
+```
+
+Paths are relative to `data/`. Depth 0 includes immediate files and depth 3
+includes up to three nested directories. Supply 1–512 selectors. Overlapping
+matches appear once in path order, missing paths are omitted, and values are
+copies. The optional root rejects stale reads with `STALE_SNAPSHOT`.
+Queries use the host's current verified records locally and grant no additional
+Bucket access.
+
 Reads return copies of verified records. `get` and `getMany` are asynchronous.
 `getCached` reads the current snapshot synchronously. The current host sends
 the full JSON snapshot. Pagination is local and does not reduce transfer size.

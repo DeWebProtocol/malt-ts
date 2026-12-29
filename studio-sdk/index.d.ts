@@ -21,6 +21,12 @@ export interface Theme {
 export interface RecordItem { path: string, value: JSONValue }
 export interface Page { root: string, items: RecordItem[], nextCursor?: string }
 export interface PageOptions { limit?: number, cursor?: string }
+export interface DataQuery {
+  readonly root?: string
+  readonly paths?: readonly string[]
+  /** Depth zero selects only immediate files. */
+  readonly subtrees?: readonly { prefix: string, depth: 0 | 1 | 2 | 3 }[]
+}
 
 export interface Studio {
   /** Resolves on the first verified snapshot from Studio. */
@@ -41,6 +47,7 @@ export interface Studio {
     /** All paths are relative to the application's data directory. */
     get(path: string): Promise<JSONValue | undefined>
     getMany(paths: readonly string[]): Promise<(JSONValue | undefined)[]>
+    query(selection: DataQuery): Promise<{ root: string, items: RecordItem[] }>
     getCached(path: string): JSONValue | undefined
     /** Use '' or a relative directory ending with '/'. Pages contain 1–512 records, default 50. */
     list(prefix?: string, options?: PageOptions): Promise<Page>
