@@ -11,8 +11,7 @@ release archives. `DeWebProtocol/malt-core-rust` provides the Rust SDK,
 malt-host ABI and portable vectors. Build the exact published source with
 the locked Rust toolchain. Keep browser runtime selection and distribution here.
 
-Also follow the workspace guide at `../AGENTS.md` when this checkout is part of
-the combined MALT workspace.
+Follow the local workspace guide when present.
 
 ## Boundaries
 
@@ -42,36 +41,27 @@ the combined MALT workspace.
 
 ## Validation
 
-- This repository may be a standalone checkout or a pinned submodule of
-  `malt-integration`. In the latter case, also read the integration root's
-  `AGENTS.md`. Keep malt-ts outside its native `go.work`; its Git link selects
-  the package source, while `malt-core.lock.json` selects the published Core.
-  The integration repository is the parent checkout; its native workspace is
-  `../go.work` and does not include this package.
-- Set `GOWORK=off` for locked package build, verification, and release
-  commands, including npm or Make commands that launch Go. An ancestor
-  workspace must not substitute local Core source for the locked release.
-- For explicit development Core/WASM compatibility, use
-  `./scripts/test-core-source.sh /absolute/path/to/core-checkout` under the
-  shared host's resource limits. It creates a separate temporary workspace
-  and writes non-release artifacts outside `assets/`. Record the selected
-  Core and malt-ts HEADs and dirty states; do not publish those artifacts or
-  change the published-Core lock/provenance for this diagnostic.
+- Verify the checkout, branch and working tree before editing. The browser
+  build uses the Rust Core source, toolchain and checksums selected by
+  `malt-core.lock.json`. A local Go workspace does not select these inputs.
+- For explicit development checks run
+  `./scripts/test-core-source.sh /absolute/path/to/malt-core-rust` with a
+  trusted Rust Core checkout. The script defaults to a temporary output
+  directory and tests against that checkout's authentication vectors.
+  Record both revisions and dirty states. Keep these outputs outside `assets/`
+  and separate from published artifacts and release provenance.
 - Run `npm test`, `npm run typecheck`, and `npm run check:assets` for package
   changes.
-- Run `make audit-core-release` when changing or validating the Core lock; it
-  must verify the exact remote tag and a published
-  non-draft GitHub Release. Verify Cargo.lock and asset hashes in the build. Core is a source dependency, not a WASM publisher.
+- Run `make audit-core-release` when changing or validating the Core lock.
+  Verify the exact tag and published release, then check `Cargo.lock` and
+  asset hashes during the build.
 - Run `make test-wasm` for Rust/WASM ABI or asset changes. On the shared 8-CPU
   host, use the workspace resource-limited transient scope for this heavy
   workload.
 - Verify `npm pack --dry-run` before publishing. Publishing an npm version,
   Git tag, or GitHub Release is a separate action from committing source.
-- Documentation-only changes require relevant content checks and
-  `git diff --check`, not package or WASM suites. Passing the integration
-  repository's Go checks does not validate this package's browser/WASM assets
-  or release provenance.
-- Create a topic branch before editing a detached submodule. Push and review
-  package changes in this repository before a separate integration pin update;
-  keep Core lock updates and Gateway Console package-lock updates explicit in
-  their owning repositories.
+- For documentation-only changes check affected references and commands
+  and run `git diff --check`.
+- Push and review package changes here. Update Studio's dependency on
+  `@dewebprotocol/malt` and its npm lock in `DeWebProtocol/malt-web` under
+  `studio/`. Each Gateway branch selects a reviewed web commit in its own `malt-web.lock`.
