@@ -27,9 +27,21 @@ export async function verifyInlineRaw({ request, result, ...options }) {
       result?.absent_step != null) throw new TypeError('expected a resolved Map target')
   // Keep the exact value bound to the proof even if the caller reuses the result.
   const evidence = structuredClone({ request, result })
-  const bytes = decodeInlineRaw(evidence.result.resolved)
   const checked = await verifyAuthenticationLocally({ ...options, ...evidence })
   options.signal?.throwIfAborted()
   if (!checked.valid) throw new Error(checked.error || 'invalid inline raw proof')
-  return bytes
+  // Core authenticated every step. Only interpret an ordinary Map terminal,
+  // never an indexed List cell or a reserved application metadata label.
+  const { steps, root } = evidence.request
+  const { resolved, traversal } = evidence.result
+  const path = traversal?.results
+  if (!Array.isArray(path) || path.length !== steps.length || path.at(-1)?.target?.['/'] !== resolved) {
+    throw new TypeError('expected a complete inline traversal')
+  }
+  const parent = steps.length === 1 ? root : path.at(-2)?.target?.['/']
+  const label = steps.at(-1)
+  const codec = CID.parse(parent).code
+  if ((codec !== 0x300101 && codec !== 0x300102) || typeof label !== 'string' ||
+      !label || atob(label).startsWith('@')) throw new TypeError('expected an ordinary Map terminal')
+  return decodeInlineRaw(resolved)
 }
