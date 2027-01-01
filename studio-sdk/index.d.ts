@@ -6,6 +6,7 @@ export interface Snapshot {
   readonly busy: boolean
   readonly writable: boolean
   readonly status: string
+  readonly locale: 'en' | 'zh-CN' | 'ja' | 'ko'
   readonly foregroundNotifications: boolean
 }
 

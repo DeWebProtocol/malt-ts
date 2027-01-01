@@ -84,7 +84,8 @@ function connect(view) {
         paths = Object.keys(records).sort()
       } else if (root !== current?.root) return
       current = { name, root, busy: !!busy, writable: writable === true, status,
-        foregroundNotifications: data.foregroundNotifications === true }
+        foregroundNotifications: data.foregroundNotifications === true,
+        locale: ['zh-CN', 'ja', 'ko'].includes(data.locale) ? data.locale : 'en' }
       externalLinks = data.externalLinks === true
       if (data.theme) {
         hostTheme = data.theme

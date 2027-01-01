@@ -68,6 +68,12 @@ test('binds one parent port, scopes commits to snapshots and reports queue decis
   assert.equal(events.length, 2)
   assert.equal(events.at(-1).scheme, 'dark')
   assert.equal(studio.theme.current().scheme, 'light')
+  assert.equal(received.at(-1).locale, 'en')
+  for (const locale of ['zh-CN', 'ja', 'ko', 'en', 'ar']) {
+    send({ ...state, locale })
+    assert.equal(received.at(-1).locale, locale === 'ar' ? 'en' : locale)
+  }
+  assert.equal(messages.length, 0)
   const first = await studio.data.list('', { limit: 1 })
   assert.equal(first.items[0].path, 'lists.json')
   const cursor = first.nextCursor
