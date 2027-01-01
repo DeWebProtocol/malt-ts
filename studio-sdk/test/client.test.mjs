@@ -40,6 +40,22 @@ test('binds one parent port, scopes commits to snapshots and reports queue decis
   assert.equal((await studio.data.get('tasks/1.json')).title, 'one')
   assert.equal(await studio.data.get('missing.json'), undefined)
   assert.deepEqual(await studio.data.getMany(['lists.json', 'missing.json']), [[], undefined])
+  const result = await studio.data.query({ root: 'first', paths: ['tasks/1.json', 'missing.json'],
+    subtrees: [{ prefix: 'tasks/', depth: 0 }, { prefix: '', depth: 1 }] })
+  assert.deepEqual(result, { root: 'first', items: [
+    { path: 'lists.json', value: [] }, { path: 'tasks/1.json', value: { title: 'one' } }
+  ] })
+  result.items[1].value.title = 'mutated'
+  assert.deepEqual((await studio.data.query({ subtrees: [{ prefix: 'tasks/', depth: 0 }] })).items,
+    [{ path: 'tasks/1.json', value: { title: 'one' } }])
+  assert.deepEqual((await studio.data.query({ subtrees: [{ prefix: '', depth: 0 }] })).items,
+    [{ path: 'lists.json', value: [] }])
+  await assert.rejects(studio.data.query({ root: 'old', paths: ['lists.json'] }), { code: 'STALE_SNAPSHOT' })
+  for (const invalid of [{}, { paths: ['../private.json'] }, { subtrees: [{ prefix: '../', depth: 0 }] },
+    { subtrees: [{ prefix: '', depth: 4 }] }, { subtrees: [null] }]) {
+    await assert.rejects(studio.data.query(invalid), { code: 'INVALID_CHANGE' })
+  }
+  await assert.rejects(studio.data.query({ paths: Array(513).fill('lists.json') }), { code: 'LIMIT_EXCEEDED' })
   const events = []
   const off = studio.theme.subscribe(theme => events.push(theme))
   send({ ...state, theme: { scheme: 'dark' } })

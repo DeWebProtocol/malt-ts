@@ -118,6 +118,49 @@ function connect(view) {
     return structuredClone(records[path])
   }
 
+  async function query(selection) {
+    const { root } = snapshot()
+    if (!selection || typeof selection !== 'object' || Array.isArray(selection)) {
+      throw failure('INVALID_CHANGE', 'Expected a snapshot selection')
+    }
+    const { root: expected, paths: keys = [], subtrees = [] } = selection
+    if (expected !== undefined && expected !== root) {
+      throw failure('STALE_SNAPSHOT', 'The selected snapshot changed')
+    }
+    if (!Array.isArray(keys) || !Array.isArray(subtrees) || !keys.length && !subtrees.length) {
+      throw failure('INVALID_CHANGE', 'Select at least one path or subtree')
+    }
+    if (keys.length + subtrees.length > maxRecords) {
+      throw failure('LIMIT_EXCEEDED', 'Expected up to 512 selectors')
+    }
+    const exact = new Set()
+    for (const key of keys) {
+      validatePath(key)
+      exact.add(key)
+    }
+    const limits = new Map()
+    for (const subtree of subtrees) {
+      const { prefix, depth } = subtree ?? {}
+      if (typeof prefix !== 'string' || !prefixPattern.test(prefix) ||
+          !Number.isInteger(depth) || depth < 0 || depth > 3) {
+        throw failure('INVALID_CHANGE', 'Expected a directory prefix and depth of 0–3')
+      }
+      limits.set(prefix, Math.max(limits.get(prefix) ?? 0, depth))
+    }
+    const items = []
+    for (const path of paths) {
+      let include = exact.has(path)
+      let end = path.lastIndexOf('/')
+      for (let level = 0; !include; level++) {
+        include = limits.get(path.slice(0, end + 1)) >= level
+        if (end < 0) break
+        end = path.lastIndexOf('/', end - 1)
+      }
+      if (include) items.push({ path, value: structuredClone(records[path]) })
+    }
+    return { root, items }
+  }
+
   async function list(prefix = '', { limit = 50, cursor } = {}) {
     const { root } = snapshot()
     if (typeof prefix !== 'string' || !prefixPattern.test(prefix)) {
@@ -218,7 +261,7 @@ function connect(view) {
         }
         return keys.map(getCached)
       },
-      getCached, list, iterate,
+      getCached, query, list, iterate,
       put: (path, value) => commit([{ path, value }]),
       remove: path => commit([{ path, delete: true }]),
       commit
