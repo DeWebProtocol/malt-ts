@@ -25,6 +25,9 @@ test('binds one parent port, scopes commits to snapshots and reports queue decis
   const other = {}
   connect({}, 'studio-app', other)
   connect(parent, 'unknown', other)
+  frame.dispatchEvent(Object.assign(new Event('message'), {
+    source: parent, data: 'studio-app', ports: [other, {}]
+  }))
   connect(parent, 'studio-app', port)
   connect(parent, 'studio-app', other)
   assert.equal(other.onmessage, undefined)
@@ -136,6 +139,13 @@ test('binds one parent port, scopes commits to snapshots and reports queue decis
   const count = received.length
   send({ ...state, root: 'second', status: 'idle' })
   assert.equal(received.length, count)
+
+  const late = port.onmessage
+  const interrupted = studio.data.put('tasks/2.json', 42)
+  port.onmessageerror()
+  await assert.rejects(interrupted, { code: 'DISCONNECTED' })
+  late({ data: { ...state, records: {} } })
+  await assert.rejects(studio.data.get('tasks/2.json'), { code: 'DISCONNECTED' })
 })
 
 test('the srcdoc router adapter reads live fragments and forwards frame events', async t => {

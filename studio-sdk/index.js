@@ -104,11 +104,26 @@ function connect(view) {
     }
   }
 
+  function disconnect() {
+    if (!port) return
+    port.onmessage = null
+    port.onmessageerror = null
+    port.close?.()
+    port = current = records = paths = undefined
+    cursors.clear()
+    pending?.reject(failure('DISCONNECTED', 'Studio closed this session. Recheck the saved version.'))
+    pending = undefined
+    linkRequest?.resolve(false)
+    linkRequest = undefined
+  }
+
   function attach(event) {
-    if (event.source !== view.parent || event.data !== 'studio-app' || !event.ports?.[0]) return
+    if (event.source !== view.parent || event.data !== 'studio-app' || event.ports?.length !== 1 || !event.ports[0]) return
     view.removeEventListener('message', attach)
     port = event.ports[0]
-    port.onmessage = receive
+    port.onmessage = event => { if (port) receive(event) }
+    port.onmessageerror = disconnect
+    port.addEventListener?.('close', disconnect, { once: true })
   }
   if (view.parent && view.parent !== view) view.addEventListener('message', attach)
 
