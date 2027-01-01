@@ -106,6 +106,20 @@ const stopTheme = studio.theme.subscribe(({ scheme, density, motion }) => {
 // Call stopTheme() when the component unmounts.
 ```
 
+## Foreground reminders and language
+
+From SDK 0.0.5, each subscription event reports `locale` (`en`, `zh-CN`,
+`ja` or `ko`) and `foregroundNotifications`. Handle these fields even on
+events with the same root. Older hosts default to English and no reminders.
+Translate the app locally and leave stored records unchanged.
+
+After the user enables reminders in Studio, call
+`await studio.notify('Review the open draft')`. The host accepts short,
+plain text (up to 180 UTF-16 code units) in the active, focused app.
+The returned boolean indicates whether Studio accepted the message for
+display. Keep a visible in-app fallback when Studio returns false.
+No reminders are scheduled after closing the app.
+
 ## Route between views
 
 Use fragment links such as `<a href="#tasks">Tasks</a>` or assign

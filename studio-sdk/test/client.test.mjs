@@ -160,6 +160,14 @@ test('binds one parent port, scopes commits to snapshots and reports queue decis
   send({ ...state, root: 'second', status: 'idle' })
   assert.equal(received.length, count)
 
+  const nested = {
+    'x/y/z/item.json': 3, 'x/y/item.json': 2, 'x/item.json': 1, 'item.json': 0
+  }
+  send({ ...state, root: 'levels', records: nested })
+  for (let depth = 0; depth <= 3; depth++) {
+    const page = await studio.data.query({ root: 'levels', subtrees: [{ prefix: '', depth }] })
+    assert.deepEqual(page.items.map(item => item.value), [0, 1, 2, 3].slice(0, depth + 1))
+  }
   const late = port.onmessage
   const interrupted = studio.data.put('tasks/2.json', 42)
   port.onmessageerror()
