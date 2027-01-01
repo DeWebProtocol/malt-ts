@@ -200,8 +200,11 @@ function connect(view) {
     } while (cursor)
   }
 
-  async function commit(changes) {
+  async function commit(changes, { expectedRoot } = {}) {
     const { writable, busy, root } = snapshot()
+    if (expectedRoot !== undefined && root !== expectedRoot) {
+      throw failure('STALE_SNAPSHOT', 'The draft was created against another root')
+    }
     if (!writable) throw failure('READ_ONLY', 'This session is read-only')
     if (busy) throw failure('BUSY', 'A change is still in progress')
     if (!Array.isArray(changes) || !changes.length || changes.length > maxRecords) {
@@ -262,8 +265,8 @@ function connect(view) {
         return keys.map(getCached)
       },
       getCached, query, list, iterate,
-      put: (path, value) => commit([{ path, value }]),
-      remove: path => commit([{ path, delete: true }]),
+      put: (path, value, options) => commit([{ path, value }], options),
+      remove: (path, options) => commit([{ path, delete: true }], options),
       commit
     }
   }

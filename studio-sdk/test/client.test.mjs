@@ -102,7 +102,13 @@ test('binds one parent port, scopes commits to snapshots and reports queue decis
 
   await assert.rejects(studio.data.put('../app.json', {}), /relative/)
   await assert.rejects(studio.data.commit([]), /changes/)
-  const deletion = studio.data.remove('tasks/2.json')
+  const draft = { expectedRoot: 'first' }
+  await assert.rejects(studio.data.put('tasks/2.json', 1, draft), { code: 'STALE_SNAPSHOT' })
+  await assert.rejects(studio.data.remove('tasks/2.json', draft), { code: 'STALE_SNAPSHOT' })
+  await assert.rejects(studio.data.commit([{ path: 'lists.json', value: [] }], draft),
+    { code: 'STALE_SNAPSHOT' })
+  assert.equal(messages.length, 0)
+  const deletion = studio.data.remove('tasks/2.json', { expectedRoot: 'second' })
   const next = messages.shift()
   assert.equal(next.root, 'second')
   assert.deepEqual(next.changes, [{ path: 'tasks/2.json', delete: true }])

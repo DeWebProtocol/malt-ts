@@ -21,6 +21,8 @@ export interface Theme {
 export interface RecordItem { path: string, value: JSONValue }
 export interface Page { root: string, items: RecordItem[], nextCursor?: string }
 export interface PageOptions { limit?: number, cursor?: string }
+/** Capture the editor's initial root before the user changes a draft. */
+export interface WriteOptions { readonly expectedRoot: string }
 export interface DataQuery {
   readonly root?: string
   readonly paths?: readonly string[]
@@ -53,9 +55,9 @@ export interface Studio {
     list(prefix?: string, options?: PageOptions): Promise<Page>
     iterate(prefix?: string): AsyncIterable<RecordItem>
     /** Write promises resolve on queue acceptance. Observe subscribe for new roots. */
-    put(path: string, value: JSONValue): Promise<void>
-    remove(path: string): Promise<void>
-    commit(changes: readonly Change[]): Promise<void>
+    put(path: string, value: JSONValue, options?: WriteOptions): Promise<void>
+    remove(path: string, options?: WriteOptions): Promise<void>
+    commit(changes: readonly Change[], options?: WriteOptions): Promise<void>
   }
 }
 
