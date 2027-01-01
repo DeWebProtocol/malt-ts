@@ -218,7 +218,7 @@ function connect(view) {
     do {
       const page = await list(prefix, { cursor })
       for (const item of page.items) {
-        if (page.root !== current.root) {
+        if (page.root !== snapshot().root) {
           throw failure('STALE_SNAPSHOT', 'The snapshot changed. Restart this listing.')
         }
         yield item

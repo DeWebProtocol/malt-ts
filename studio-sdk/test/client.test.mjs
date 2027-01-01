@@ -236,3 +236,28 @@ test('closing an attached port before its first sync rejects ready', async t => 
   port.dispatchEvent(new Event('close'))
   await assert.rejects(studio.ready, { code: 'DISCONNECTED' })
 })
+
+for (const event of ['messageerror', 'close']) {
+  test(`iteration stops with DISCONNECTED on ${event} between items on the same page`, async t => {
+    const parent = {}
+    let accept
+    Object.assign(globalThis, {
+      parent, addEventListener: (_, cb) => { accept = cb }, removeEventListener() {}
+    })
+    t.after(() => {
+      delete globalThis.parent
+      delete globalThis.addEventListener
+      delete globalThis.removeEventListener
+    })
+    const { studio } = await import(`../index.js?iterate-${event}`)
+    const port = new EventTarget()
+    accept({ source: parent, data: 'studio-app', ports: [port] })
+    port.onmessage({ data: { type: 'sync', root: 'first', records: { 'a.json': 1, 'b.json': 2 } } })
+    await studio.ready
+    const iterator = studio.data.iterate()
+    assert.equal((await iterator.next()).value.path, 'a.json')
+    if (event === 'messageerror') port.onmessageerror()
+    else port.dispatchEvent(new Event('close'))
+    await assert.rejects(iterator.next(), { code: 'DISCONNECTED' })
+  })
+}

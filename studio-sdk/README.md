@@ -83,7 +83,10 @@ for await (const { path, value } of studio.data.iterate('tasks/')) {
 Use an empty prefix for all records. Directory prefixes end in `/`.
 Pages are ordered by path, default to 50 items, and accept limits from
 1 through 512. Restart on `STALE_SNAPSHOT` after an expired cursor or a
-snapshot change. Writes acknowledge queue acceptance. Only a subsequent
+snapshot change. If the port closes between records, the next call to
+`next()` rejects with `DISCONNECTED`. Reopen the app and start from a fresh snapshot.
+
+Writes acknowledge queue acceptance. Only a subsequent
 snapshot confirms the resulting records. Use `studio.setEditing(true)`
 during a draft to postpone automatic refresh, and clear it on confirmation
 or explicit cancellation. `studio.theme.subscribe` reports preferences.
