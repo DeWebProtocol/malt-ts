@@ -1,9 +1,13 @@
 import { readFile } from 'node:fs/promises'
-import { test } from 'node:test'
+// @vitest-environment node
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { CID } from 'multiformats/cid'
 import { identity } from 'multiformats/hashes/identity'
-import { encodeInlineRaw, decodeInlineRaw, verifyInlineRaw } from '@dewebprotocol/malt'
+import { createInlineRaw } from '@dewebprotocol/malt'
+
+const { encode: encodeInlineRaw, decode: decodeInlineRaw, verify: verifyInlineRaw } =
+  createInlineRaw({ CID, identity })
 
 test('raw identity Map targets use canonical CIDv1 and preserve empty values', () => {
   for (const [length, target] of [

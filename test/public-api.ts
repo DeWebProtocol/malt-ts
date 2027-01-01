@@ -97,7 +97,11 @@ async function example() {
 }
 void example
 
-import { encodeInlineRaw, decodeInlineRaw, verifyInlineRaw } from '@dewebprotocol/malt'
+import { createInlineRaw } from '@dewebprotocol/malt'
+import { CID } from 'multiformats/cid'
+import { identity } from 'multiformats/hashes/identity'
+const { encode: encodeInlineRaw, decode: decodeInlineRaw, verify: verifyInlineRaw } =
+  createInlineRaw({ CID, identity })
 const inlineTarget: string = encodeInlineRaw(Uint8Array.of(0))
 const inlineValue: Uint8Array = decodeInlineRaw(inlineTarget)
 void inlineValue
