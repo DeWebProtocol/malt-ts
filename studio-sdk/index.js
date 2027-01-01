@@ -40,10 +40,13 @@ function connect(view) {
   const cursors = new Map()
   const dark = view.matchMedia?.('(prefers-color-scheme: dark)')
   const reduced = view.matchMedia?.('(prefers-reduced-motion: reduce)')
-  let port, current, records, paths, pending, resolveReady, hostTheme
+  let port, current, records, paths, pending, resolveReady, rejectReady, hostTheme
   let externalLinks = false
   let linkRequest, noticeRequest
-  const ready = new Promise(resolve => { resolveReady = resolve })
+  const ready = new Promise((resolve, reject) => { resolveReady = resolve; rejectReady = reject })
+  // Subscribe-only consumers never await ready. Keep the original rejection
+  // visible to awaiters without creating an unhandled promise on teardown.
+  ready.catch(() => {})
 
   function snapshot() {
     if (!current) throw failure('DISCONNECTED', 'Await studio.ready before using data')
@@ -84,6 +87,7 @@ function connect(view) {
         paths = Object.keys(records).sort()
       } else if (root !== current?.root) return
       current = { name, root, busy: !!busy, writable: writable === true, status,
+        baseId: typeof data.baseId === 'string' ? data.baseId : '',
         foregroundNotifications: data.foregroundNotifications === true,
         locale: ['zh-CN', 'ja', 'ko'].includes(data.locale) ? data.locale : 'en' }
       externalLinks = data.externalLinks === true
@@ -116,6 +120,7 @@ function connect(view) {
     port.close?.()
     port = current = records = paths = undefined
     cursors.clear()
+    rejectReady(failure('DISCONNECTED', 'Studio closed before its first snapshot.'))
     pending?.reject(failure('DISCONNECTED', 'Studio closed this session. Recheck the saved version.'))
     pending = undefined
     noticeRequest?.resolve(false)
@@ -222,10 +227,11 @@ function connect(view) {
     } while (cursor)
   }
 
-  async function commit(changes, { expectedRoot } = {}) {
-    const { writable, busy, root } = snapshot()
-    if (expectedRoot !== undefined && root !== expectedRoot) {
-      throw failure('STALE_SNAPSHOT', 'The draft was created against another root')
+  async function commit(changes, { expectedRoot, expectedBaseId } = {}) {
+    const { writable, busy, root, baseId } = snapshot()
+    if ((expectedRoot !== undefined && root !== expectedRoot) ||
+        (expectedBaseId !== undefined && (!baseId || baseId !== expectedBaseId))) {
+      throw failure('STALE_SNAPSHOT', 'The draft was created against another write base')
     }
     if (!writable) throw failure('READ_ONLY', 'This session is read-only')
     if (busy) throw failure('BUSY', 'A change is still in progress')
@@ -243,7 +249,7 @@ function connect(view) {
     }
     const id = crypto.randomUUID()
     return new Promise((resolve, reject) => {
-      port.postMessage({ type: 'commit', id, root, changes })
+      port.postMessage({ type: 'commit', id, root, changes, ...(baseId && { baseId }) })
       pending = { id, resolve, reject }
       dispatch(listeners, snapshot())
     })

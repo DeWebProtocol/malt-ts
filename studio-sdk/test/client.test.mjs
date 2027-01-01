@@ -168,6 +168,17 @@ test('binds one parent port, scopes commits to snapshots and reports queue decis
     const page = await studio.data.query({ root: 'levels', subtrees: [{ prefix: '', depth }] })
     assert.deepEqual(page.items.map(item => item.value), [0, 1, 2, 3].slice(0, depth + 1))
   }
+  await assert.rejects(studio.data.remove('x.json', { expectedRoot: 'levels', expectedBaseId: '' }),
+    { code: 'STALE_SNAPSHOT' })
+  send({ ...state, root: 'levels', baseId: 'epoch-A' })
+  const checked = { expectedRoot: 'levels', expectedBaseId: 'epoch-A' }
+  send({ ...state, root: 'levels', baseId: 'epoch-B' })
+  await assert.rejects(studio.data.remove('x.json', checked), { code: 'STALE_SNAPSHOT' })
+  const guarded = studio.data.remove('x.json', { ...checked, expectedBaseId: 'epoch-B' })
+  const accepted = messages.shift()
+  assert.equal(accepted.baseId, 'epoch-B')
+  send({ type: 'result', id: accepted.id, ok: true })
+  await guarded
   const late = port.onmessage
   const interrupted = studio.data.put('tasks/2.json', 42)
   port.onmessageerror()
@@ -206,4 +217,22 @@ test('the srcdoc router adapter reads live fragments and forwards frame events',
   view.removeEventListener('popstate', onChange)
   frame.dispatchEvent(new Event('popstate'))
   assert.equal(changes, 1)
+})
+
+test('closing an attached port before its first sync rejects ready', async t => {
+  const parent = {}
+  let accept
+  Object.assign(globalThis, {
+    parent, addEventListener: (_, cb) => { accept = cb }, removeEventListener() {}
+  })
+  t.after(() => {
+    delete globalThis.parent
+    delete globalThis.addEventListener
+    delete globalThis.removeEventListener
+  })
+  const { studio } = await import('../index.js?closed')
+  const port = new EventTarget()
+  accept({ source: parent, data: 'studio-app', ports: [port] })
+  port.dispatchEvent(new Event('close'))
+  await assert.rejects(studio.ready, { code: 'DISCONNECTED' })
 })

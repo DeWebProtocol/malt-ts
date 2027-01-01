@@ -46,9 +46,11 @@ copies. The optional root rejects stale reads with `STALE_SNAPSHOT`.
 Queries use the host's current verified records locally and grant no additional
 Bucket access.
 
-Keep the root from the snapshot that opened the editor. Pass
-`{ expectedRoot: draft.root }` as the last argument to `put`, `remove` or
-`commit`. If a sync has already replaced this root, the SDK rejects with
+Keep the snapshot that opened the editor. Pass
+`{ expectedRoot: draft.root, expectedBaseId: draft.baseId }` as the last argument to `put`, `remove` or
+`commit`. The session-local `baseId` also changes when a new commit reuses the same
+root. Hosts without base support report an empty string. Passing a missing
+base as an empty string or editing an obsolete snapshot rejects with
 `STALE_SNAPSHOT` before sending anything. Keep the draft and review the
 new data before retrying. The host still checks authorization and the
 branch at submission. Queue admission alone does not confirm publication.

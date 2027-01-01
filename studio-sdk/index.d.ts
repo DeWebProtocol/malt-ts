@@ -2,6 +2,8 @@ export type JSONValue = null | boolean | number | string | JSONValue[] | { [key:
 
 export interface Snapshot {
   readonly name: string
+  /** Opaque session-local write base. Empty on older hosts. */
+  readonly baseId: string
   readonly root: string
   readonly busy: boolean
   readonly writable: boolean
@@ -24,7 +26,7 @@ export interface RecordItem { path: string, value: JSONValue }
 export interface Page { root: string, items: RecordItem[], nextCursor?: string }
 export interface PageOptions { limit?: number, cursor?: string }
 /** Capture the editor's initial root before the user changes a draft. */
-export interface WriteOptions { readonly expectedRoot: string }
+export interface WriteOptions { readonly expectedRoot: string, readonly expectedBaseId?: string }
 export interface DataQuery {
   readonly root?: string
   readonly paths?: readonly string[]
