@@ -42,7 +42,7 @@ function connect(view) {
   const reduced = view.matchMedia?.('(prefers-reduced-motion: reduce)')
   let port, current, records, paths, pending, resolveReady, hostTheme
   let externalLinks = false
-  let linkRequest
+  let linkRequest, noticeRequest
   const ready = new Promise(resolve => { resolveReady = resolve })
 
   function snapshot() {
@@ -83,7 +83,8 @@ function connect(view) {
         records = data.records
         paths = Object.keys(records).sort()
       } else if (root !== current?.root) return
-      current = { name, root, busy: !!busy, writable: writable === true, status }
+      current = { name, root, busy: !!busy, writable: writable === true, status,
+        foregroundNotifications: data.foregroundNotifications === true }
       externalLinks = data.externalLinks === true
       if (data.theme) {
         hostTheme = data.theme
@@ -92,6 +93,9 @@ function connect(view) {
       const state = snapshot()
       resolveReady(state)
       dispatch(listeners, state)
+    } else if (data?.type === 'notificationResult' && data.id === noticeRequest?.id && noticeRequest) {
+      noticeRequest.resolve(data.shown === true)
+      noticeRequest = undefined
     } else if (data?.type === 'externalResult' && linkRequest && data.id === linkRequest.id) {
       linkRequest.resolve(data.approved === true)
       linkRequest = undefined
@@ -113,6 +117,8 @@ function connect(view) {
     cursors.clear()
     pending?.reject(failure('DISCONNECTED', 'Studio closed this session. Recheck the saved version.'))
     pending = undefined
+    noticeRequest?.resolve(false)
+    noticeRequest = undefined
     linkRequest?.resolve(false)
     linkRequest = undefined
   }
@@ -245,6 +251,15 @@ function connect(view) {
   return {
     ready,
     hashRouterWindow: hashRouterWindow(view),
+    async notify(text) {
+      if (!snapshot().foregroundNotifications || noticeRequest ||
+          typeof text !== 'string' || !text.trim() || text.length > 180) return false
+      const id = crypto.randomUUID()
+      return new Promise(resolve => {
+        port.postMessage({ type: 'notify', id, text })
+        noticeRequest = { id, resolve }
+      })
+    },
     async openExternal(url) {
       snapshot()
       if (!externalLinks || linkRequest || typeof url !== 'string' || url.length > 2048) return false

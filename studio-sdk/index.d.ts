@@ -6,6 +6,7 @@ export interface Snapshot {
   readonly busy: boolean
   readonly writable: boolean
   readonly status: string
+  readonly foregroundNotifications: boolean
 }
 
 export type Change =
@@ -37,6 +38,8 @@ export interface Studio {
   readonly hashRouterWindow: Window
   /** Call from a user gesture. True means the host received explicit approval to open an HTTPS link. */
   openExternal(url: string): Promise<boolean>
+  /** True if Studio accepted a plain-text reminder in the active foreground session. */
+  notify(text: string): Promise<boolean>
   /** Observe snapshots and status changes. Returns the unsubscribe function. */
   subscribe(listener: (snapshot: Snapshot) => void): () => void
   /** Tell Studio about a draft that should postpone automatic refresh. */

@@ -121,6 +121,20 @@ test('binds one parent port, scopes commits to snapshots and reports queue decis
   await assert.rejects(studio.data.remove('tasks/2.json'), /read-only/)
   assert.equal(messages.length, 0)
 
+  assert.equal(await studio.notify('Read this'), false)
+  send({ ...state, root: 'second', foregroundNotifications: true })
+  assert.equal(await studio.notify(' '.repeat(4)), false)
+  assert.equal(await studio.notify('x'.repeat(181)), false)
+  const shown = studio.notify('Read this')
+  const notice = messages.shift()
+  assert.deepEqual(notice, { type: 'notify', id: notice.id, text: 'Read this' })
+  send({ type: 'notificationResult', id: 'unrelated', shown: true })
+  assert.equal(await studio.notify('Repeated'), false)
+  send({ type: 'notificationResult', id: notice.id, shown: true })
+  assert.equal(await shown, true)
+  send({ ...state, root: 'second', foregroundNotifications: false })
+  assert.equal(await studio.notify('Revoked'), false)
+
   const url = 'https://example.org/help'
   assert.equal(await studio.openExternal(url), false)
   send({ ...state, root: 'second', externalLinks: true })
