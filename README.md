@@ -365,6 +365,29 @@ use `malt.authentication/6`.
 base and applies the current Core writer. Inputs are UTF-8 JSON `Uint8Array`s;
 returned JSON follows Core's authentication candidate schema.
 
+### Small Map values
+
+For a terminal, unencrypted Map value of 0–64 bytes, use
+`encodeInlineRaw(bytes)` as the target only when the service advertises
+`inline_raw: true`. The target is a CIDv1 with the raw codec and identity
+multihash. **Anyone with the CID can read the bytes.** Larger payloads,
+metadata, positional lists and encrypted content keep their normal storage
+paths. Never send this target to a block store.
+
+`decodeInlineRaw(cid)` returns a fresh copy from canonical base32 CID text.
+It only parses a value. Verify the exact caller-selected Root and query
+before relying on the bytes. For a resolve request that ends at such a
+target, `verifyInlineRaw` performs both steps and rejects absence or
+verification failure.
+
+```js
+import { encodeInlineRaw, verifyInlineRaw } from '@dewebprotocol/malt'
+
+const target = encodeInlineRaw(Uint8Array.of(0, 1, 2))
+// With a caller-selected request and a result from the remote provider
+const bytes = await verifyInlineRaw({ request, result })
+```
+
 ### Retained writers
 
 `createAuthentication` and `importAuthentication` return JSON `{handle, root}`.

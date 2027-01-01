@@ -96,3 +96,15 @@ async function example() {
   void checker.lease()
 }
 void example
+
+import { encodeInlineRaw, decodeInlineRaw, verifyInlineRaw } from '@dewebprotocol/malt'
+const inlineTarget: string = encodeInlineRaw(Uint8Array.of(0))
+const inlineValue: Uint8Array = decodeInlineRaw(inlineTarget)
+void inlineValue
+const checkedValue: Promise<Uint8Array> = verifyInlineRaw({
+  request: { profile: 'malt.authentication/5', operation: 'resolve', root: 'selected', steps: ['YQ=='] },
+  result: { resolved: inlineTarget }
+})
+void checkedValue
+// @ts-expect-error only byte arrays can become inline targets
+encodeInlineRaw('hello')

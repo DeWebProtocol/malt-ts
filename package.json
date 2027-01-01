@@ -66,7 +66,7 @@
     }
   },
   "scripts": {
-    "test": "node --test studio-sdk/test/client.test.mjs && vitest run",
+    "test": "node --test studio-sdk/test/client.test.mjs node-tests/inline-raw.test.mjs && vitest run",
     "typecheck": "tsc --noEmit",
     "check:assets": "./scripts/check-wasm.sh",
     "build:wasm": "./scripts/build-wasm.sh assets",
@@ -78,9 +78,11 @@
   },
   "devDependencies": {
     "happy-dom": "20.11.1",
-    "multiformats": "13.4.1",
     "typescript": "5.9.3",
     "vite": "8.1.5",
     "vitest": "4.1.10"
+  },
+  "dependencies": {
+    "multiformats": "13.4.1"
   }
 }
