@@ -46,6 +46,15 @@ copies. The optional root rejects stale reads with `STALE_SNAPSHOT`.
 Queries use the host's current verified records locally and grant no additional
 Bucket access.
 
+Keep the snapshot that opened the editor. Pass
+`{ expectedRoot: draft.root, expectedBaseId: draft.baseId }` as the last argument to `put`, `remove` or
+`commit`. The session-local `baseId` also changes when a new commit reuses the same
+root. Hosts without base support report an empty string. Passing a missing
+base as an empty string or editing an obsolete snapshot rejects with
+`STALE_SNAPSHOT` before sending anything. Keep the draft and review the
+new data before retrying. The host still checks authorization and the
+branch at submission. Queue admission alone does not confirm publication.
+
 Reads return copies of verified records. `get` and `getMany` are asynchronous.
 `getCached` reads the current snapshot synchronously. The current host sends
 the full JSON snapshot. Pagination is local and does not reduce transfer size.
@@ -74,7 +83,10 @@ for await (const { path, value } of studio.data.iterate('tasks/')) {
 Use an empty prefix for all records. Directory prefixes end in `/`.
 Pages are ordered by path, default to 50 items, and accept limits from
 1 through 512. Restart on `STALE_SNAPSHOT` after an expired cursor or a
-snapshot change. Writes acknowledge queue acceptance. Only a subsequent
+snapshot change. If the port closes between records, the next call to
+`next()` rejects with `DISCONNECTED`. Reopen the app and start from a fresh snapshot.
+
+Writes acknowledge queue acceptance. Only a subsequent
 snapshot confirms the resulting records. Use `studio.setEditing(true)`
 during a draft to postpone automatic refresh, and clear it on confirmation
 or explicit cancellation. `studio.theme.subscribe` reports preferences.
@@ -98,6 +110,20 @@ const stopTheme = studio.theme.subscribe(({ scheme, density, motion }) => {
 })
 // Call stopTheme() when the component unmounts.
 ```
+
+## Foreground reminders and language
+
+From SDK 0.0.5, each subscription event reports `locale` (`en`, `zh-CN`,
+`ja` or `ko`) and `foregroundNotifications`. Handle these fields even on
+events with the same root. Older hosts default to English and no reminders.
+Translate the app locally and leave stored records unchanged.
+
+After the user enables reminders in Studio, call
+`await studio.notify('Review the open draft')`. The host accepts short,
+plain text (up to 180 UTF-16 code units) in the active, focused app.
+The returned boolean indicates whether Studio accepted the message for
+display. Keep a visible in-app fallback when Studio returns false.
+No reminders are scheduled after closing the app.
 
 ## Route between views
 

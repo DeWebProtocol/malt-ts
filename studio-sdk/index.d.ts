@@ -2,10 +2,14 @@ export type JSONValue = null | boolean | number | string | JSONValue[] | { [key:
 
 export interface Snapshot {
   readonly name: string
+  /** Opaque session-local write base. Empty on older hosts. */
+  readonly baseId: string
   readonly root: string
   readonly busy: boolean
   readonly writable: boolean
   readonly status: string
+  readonly locale: 'en' | 'zh-CN' | 'ja' | 'ko'
+  readonly foregroundNotifications: boolean
 }
 
 export type Change =
@@ -21,6 +25,8 @@ export interface Theme {
 export interface RecordItem { path: string, value: JSONValue }
 export interface Page { root: string, items: RecordItem[], nextCursor?: string }
 export interface PageOptions { limit?: number, cursor?: string }
+/** Capture the editor's initial root before the user changes a draft. */
+export interface WriteOptions { readonly expectedRoot: string, readonly expectedBaseId?: string }
 export interface DataQuery {
   readonly root?: string
   readonly paths?: readonly string[]
@@ -35,6 +41,8 @@ export interface Studio {
   readonly hashRouterWindow: Window
   /** Call from a user gesture. True means the host received explicit approval to open an HTTPS link. */
   openExternal(url: string): Promise<boolean>
+  /** True if Studio accepted a plain-text reminder in the active foreground session. */
+  notify(text: string): Promise<boolean>
   /** Observe snapshots and status changes. Returns the unsubscribe function. */
   subscribe(listener: (snapshot: Snapshot) => void): () => void
   /** Tell Studio about a draft that should postpone automatic refresh. */
@@ -53,9 +61,9 @@ export interface Studio {
     list(prefix?: string, options?: PageOptions): Promise<Page>
     iterate(prefix?: string): AsyncIterable<RecordItem>
     /** Write promises resolve on queue acceptance. Observe subscribe for new roots. */
-    put(path: string, value: JSONValue): Promise<void>
-    remove(path: string): Promise<void>
-    commit(changes: readonly Change[]): Promise<void>
+    put(path: string, value: JSONValue, options?: WriteOptions): Promise<void>
+    remove(path: string, options?: WriteOptions): Promise<void>
+    commit(changes: readonly Change[], options?: WriteOptions): Promise<void>
   }
 }
 

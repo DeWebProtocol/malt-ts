@@ -25,6 +25,9 @@ test('binds one parent port, scopes commits to snapshots and reports queue decis
   const other = {}
   connect({}, 'studio-app', other)
   connect(parent, 'unknown', other)
+  frame.dispatchEvent(Object.assign(new Event('message'), {
+    source: parent, data: 'studio-app', ports: [other, {}]
+  }))
   connect(parent, 'studio-app', port)
   connect(parent, 'studio-app', other)
   assert.equal(other.onmessage, undefined)
@@ -65,6 +68,12 @@ test('binds one parent port, scopes commits to snapshots and reports queue decis
   assert.equal(events.length, 2)
   assert.equal(events.at(-1).scheme, 'dark')
   assert.equal(studio.theme.current().scheme, 'light')
+  assert.equal(received.at(-1).locale, 'en')
+  for (const locale of ['zh-CN', 'ja', 'ko', 'en', 'ar']) {
+    send({ ...state, locale })
+    assert.equal(received.at(-1).locale, locale === 'ar' ? 'en' : locale)
+  }
+  assert.equal(messages.length, 0)
   const first = await studio.data.list('', { limit: 1 })
   assert.equal(first.items[0].path, 'lists.json')
   const cursor = first.nextCursor
@@ -102,7 +111,13 @@ test('binds one parent port, scopes commits to snapshots and reports queue decis
 
   await assert.rejects(studio.data.put('../app.json', {}), /relative/)
   await assert.rejects(studio.data.commit([]), /changes/)
-  const deletion = studio.data.remove('tasks/2.json')
+  const draft = { expectedRoot: 'first' }
+  await assert.rejects(studio.data.put('tasks/2.json', 1, draft), { code: 'STALE_SNAPSHOT' })
+  await assert.rejects(studio.data.remove('tasks/2.json', draft), { code: 'STALE_SNAPSHOT' })
+  await assert.rejects(studio.data.commit([{ path: 'lists.json', value: [] }], draft),
+    { code: 'STALE_SNAPSHOT' })
+  assert.equal(messages.length, 0)
+  const deletion = studio.data.remove('tasks/2.json', { expectedRoot: 'second' })
   const next = messages.shift()
   assert.equal(next.root, 'second')
   assert.deepEqual(next.changes, [{ path: 'tasks/2.json', delete: true }])
@@ -111,6 +126,20 @@ test('binds one parent port, scopes commits to snapshots and reports queue decis
   send({ ...state, root: 'second', writable: false })
   await assert.rejects(studio.data.remove('tasks/2.json'), /read-only/)
   assert.equal(messages.length, 0)
+
+  assert.equal(await studio.notify('Read this'), false)
+  send({ ...state, root: 'second', foregroundNotifications: true })
+  assert.equal(await studio.notify(' '.repeat(4)), false)
+  assert.equal(await studio.notify('x'.repeat(181)), false)
+  const shown = studio.notify('Read this')
+  const notice = messages.shift()
+  assert.deepEqual(notice, { type: 'notify', id: notice.id, text: 'Read this' })
+  send({ type: 'notificationResult', id: 'unrelated', shown: true })
+  assert.equal(await studio.notify('Repeated'), false)
+  send({ type: 'notificationResult', id: notice.id, shown: true })
+  assert.equal(await shown, true)
+  send({ ...state, root: 'second', foregroundNotifications: false })
+  assert.equal(await studio.notify('Revoked'), false)
 
   const url = 'https://example.org/help'
   assert.equal(await studio.openExternal(url), false)
@@ -130,6 +159,32 @@ test('binds one parent port, scopes commits to snapshots and reports queue decis
   const count = received.length
   send({ ...state, root: 'second', status: 'idle' })
   assert.equal(received.length, count)
+
+  const nested = {
+    'x/y/z/item.json': 3, 'x/y/item.json': 2, 'x/item.json': 1, 'item.json': 0
+  }
+  send({ ...state, root: 'levels', records: nested })
+  for (let depth = 0; depth <= 3; depth++) {
+    const page = await studio.data.query({ root: 'levels', subtrees: [{ prefix: '', depth }] })
+    assert.deepEqual(page.items.map(item => item.value), [0, 1, 2, 3].slice(0, depth + 1))
+  }
+  await assert.rejects(studio.data.remove('x.json', { expectedRoot: 'levels', expectedBaseId: '' }),
+    { code: 'STALE_SNAPSHOT' })
+  send({ ...state, root: 'levels', baseId: 'epoch-A' })
+  const checked = { expectedRoot: 'levels', expectedBaseId: 'epoch-A' }
+  send({ ...state, root: 'levels', baseId: 'epoch-B' })
+  await assert.rejects(studio.data.remove('x.json', checked), { code: 'STALE_SNAPSHOT' })
+  const guarded = studio.data.remove('x.json', { ...checked, expectedBaseId: 'epoch-B' })
+  const accepted = messages.shift()
+  assert.equal(accepted.baseId, 'epoch-B')
+  send({ type: 'result', id: accepted.id, ok: true })
+  await guarded
+  const late = port.onmessage
+  const interrupted = studio.data.put('tasks/2.json', 42)
+  port.onmessageerror()
+  await assert.rejects(interrupted, { code: 'DISCONNECTED' })
+  late({ data: { ...state, records: {} } })
+  await assert.rejects(studio.data.get('tasks/2.json'), { code: 'DISCONNECTED' })
 })
 
 test('the srcdoc router adapter reads live fragments and forwards frame events', async t => {
@@ -163,3 +218,46 @@ test('the srcdoc router adapter reads live fragments and forwards frame events',
   frame.dispatchEvent(new Event('popstate'))
   assert.equal(changes, 1)
 })
+
+test('closing an attached port before its first sync rejects ready', async t => {
+  const parent = {}
+  let accept
+  Object.assign(globalThis, {
+    parent, addEventListener: (_, cb) => { accept = cb }, removeEventListener() {}
+  })
+  t.after(() => {
+    delete globalThis.parent
+    delete globalThis.addEventListener
+    delete globalThis.removeEventListener
+  })
+  const { studio } = await import('../index.js?closed')
+  const port = new EventTarget()
+  accept({ source: parent, data: 'studio-app', ports: [port] })
+  port.dispatchEvent(new Event('close'))
+  await assert.rejects(studio.ready, { code: 'DISCONNECTED' })
+})
+
+for (const event of ['messageerror', 'close']) {
+  test(`iteration stops with DISCONNECTED on ${event} between items on the same page`, async t => {
+    const parent = {}
+    let accept
+    Object.assign(globalThis, {
+      parent, addEventListener: (_, cb) => { accept = cb }, removeEventListener() {}
+    })
+    t.after(() => {
+      delete globalThis.parent
+      delete globalThis.addEventListener
+      delete globalThis.removeEventListener
+    })
+    const { studio } = await import(`../index.js?iterate-${event}`)
+    const port = new EventTarget()
+    accept({ source: parent, data: 'studio-app', ports: [port] })
+    port.onmessage({ data: { type: 'sync', root: 'first', records: { 'a.json': 1, 'b.json': 2 } } })
+    await studio.ready
+    const iterator = studio.data.iterate()
+    assert.equal((await iterator.next()).value.path, 'a.json')
+    if (event === 'messageerror') port.onmessageerror()
+    else port.dispatchEvent(new Event('close'))
+    await assert.rejects(iterator.next(), { code: 'DISCONNECTED' })
+  })
+}
